@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -34,7 +33,6 @@ import wingslog.feature.settings.generated.resources.developer_options_force_sub
  * Developer-only override of the effective subscription tier. Off = use the real entitlement; Free
  * or Pro force that tier locally (honored only in developer builds).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionDeveloperSettings(
   forceStatus: Subscription.Status?,

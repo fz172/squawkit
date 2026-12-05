@@ -3,7 +3,6 @@ package dev.fanfly.wingslog.feature.logs.update.form.work
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,7 +39,6 @@ import wingslog.feature.logs.update.generated.resources.type_make_model_serial
 import wingslog.core.sharedassets.generated.resources.Res as CoreRes
 import wingslog.feature.logs.sharedassets.generated.resources.Res as LogRes
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComponentSection(
   thing: Thing?,

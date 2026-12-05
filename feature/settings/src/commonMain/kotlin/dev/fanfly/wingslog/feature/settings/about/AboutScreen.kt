@@ -12,7 +12,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -48,7 +47,6 @@ import wingslog.feature.settings.generated.resources.Res as SettingsRes
  * About SquawkIt: the legal page, the ways to reach us, and the version, in one group. Link rows
  * exist only where the host has somewhere to send them — web has no store to rate in.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
   navController: NavController,

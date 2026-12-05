@@ -2,7 +2,6 @@ package dev.fanfly.wingslog.feature.export.update.history
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -17,7 +16,6 @@ import org.jetbrains.compose.resources.stringResource
 import wingslog.feature.export.sharedassets.generated.resources.Res
 import wingslog.feature.export.sharedassets.generated.resources.export_history_title
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportHistoryScreen(
   state: ExportHistoryUiState,

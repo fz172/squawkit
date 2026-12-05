@@ -3,7 +3,7 @@ package dev.fanfly.wingslog.feature.logs.update.form.work
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import dev.fanfly.wingslog.core.ui.form.FormValueField
 import dev.fanfly.wingslog.core.ui.form.LabelledChoice
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubComponentDropdown(
   label: String,

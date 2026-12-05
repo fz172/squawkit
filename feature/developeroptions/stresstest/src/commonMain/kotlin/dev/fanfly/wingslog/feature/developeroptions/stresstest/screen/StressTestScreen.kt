@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +51,6 @@ import wingslog.feature.developeroptions.stresstest.generated.resources.stress_t
 import wingslog.feature.developeroptions.stresstest.generated.resources.stress_test_title
 import wingslog.feature.developeroptions.stresstest.generated.resources.stress_test_working
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StressTestScreen(
   navController: NavController,

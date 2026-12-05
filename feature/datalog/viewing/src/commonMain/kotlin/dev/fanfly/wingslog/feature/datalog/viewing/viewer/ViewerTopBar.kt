@@ -4,7 +4,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -25,7 +24,6 @@ import wingslog.core.sharedassets.generated.resources.Res as CoreRes
  * The handle opens the drawer on a phone and toggles the sidebar column on wider windows, where it
  * is tinted while the column is showing — the same on/off cue as the clock-axis toggle.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ViewerTopBar(
   title: String,

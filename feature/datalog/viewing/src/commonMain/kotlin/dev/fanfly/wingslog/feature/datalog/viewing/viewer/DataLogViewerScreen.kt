@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -57,7 +56,6 @@ import wingslog.core.sharedassets.generated.resources.Res as CoreRes
  * The full-screen viewer route (design §10.4). Until the panes land (T28), the body lists the
  * catalogue so the load path can be exercised end to end on a developer build.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataLogViewerScreen(
   thingId: ThingId,
@@ -78,7 +76,8 @@ fun DataLogViewerScreen(
   val scope = rememberCoroutineScope()
   val downloader = rememberDataLogFileDownloader()
   val downloadedMessage = stringResource(Res.string.data_log_download_success)
-  val downloadFailedMessage = stringResource(Res.string.data_log_download_failed)
+  val downloadFailedMessage =
+    stringResource(Res.string.data_log_download_failed)
   var isDownloading by remember { mutableStateOf(false) }
   val deletedMessage = stringResource(
     Res.string.data_log_deleted,
@@ -135,7 +134,8 @@ fun DataLogViewerScreen(
       isDownloading = true
       scope.launch {
         try {
-          val fileName = ready?.record?.file_name?.ifBlank { "datalog.csv" } ?: "datalog.csv"
+          val fileName =
+            ready?.record?.file_name?.ifBlank { "datalog.csv" } ?: "datalog.csv"
           val success = downloader.download(fileName) {
             viewModel.fetchRawFileBytes()
           }

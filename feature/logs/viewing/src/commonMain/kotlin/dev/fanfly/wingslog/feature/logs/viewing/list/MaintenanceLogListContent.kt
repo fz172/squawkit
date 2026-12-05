@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,7 +71,6 @@ import wingslog.feature.logs.sharedassets.generated.resources.Res as SharedRes
 import wingslog.feature.logs.viewing.generated.resources.Res as MaintenanceRes
 import wingslog.feature.search.sharedassets.generated.resources.Res as SearchRes
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MaintenanceLogListContent(
   uiState: MaintenanceLogListUiState,

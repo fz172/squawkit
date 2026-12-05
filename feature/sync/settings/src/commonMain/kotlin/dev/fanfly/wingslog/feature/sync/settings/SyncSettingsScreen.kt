@@ -13,7 +13,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,7 +52,6 @@ import wingslog.feature.sync.settings.generated.resources.sync_subtitle_signin
 import wingslog.feature.sync.sharedassets.generated.resources.feature_name_backup_and_sync
 import wingslog.feature.sync.sharedassets.generated.resources.Res as SyncRes
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SyncSettingsScreen(
   navController: NavController,

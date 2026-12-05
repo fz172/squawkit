@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -71,7 +70,6 @@ import wingslog.feature.notifications.settings.generated.resources.notification_
  * updates work for anyone with OS permission — including a signed-out guest, who must never see
  * that row dimmed (§9.3, §6.8) — while collaboration needs a real account with cloud sync on.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotificationSettingsScreen(
   navController: NavController,

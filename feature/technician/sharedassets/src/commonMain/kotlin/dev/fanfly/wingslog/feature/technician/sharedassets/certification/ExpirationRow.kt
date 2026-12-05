@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +40,6 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 import wingslog.core.sharedassets.generated.resources.Res as CoreUiRes
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ExpirationRow(
   entry: CertificationEntry,

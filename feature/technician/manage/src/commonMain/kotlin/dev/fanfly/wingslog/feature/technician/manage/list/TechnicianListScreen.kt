@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Merge
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,7 +56,6 @@ import wingslog.feature.technician.sharedassets.generated.resources.my_technicia
 import wingslog.feature.technician.sharedassets.generated.resources.technician_hero_title
 import wingslog.feature.technician.sharedassets.generated.resources.Res as TechnicianRes
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TechnicianListScreen(
   viewModel: TechnicianListViewModel,

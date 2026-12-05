@@ -126,7 +126,8 @@ class SwipeActionCardTest {
     rule.onNodeWithTag("card")
       .performTouchInput {
         down(center)
-        moveBy(Offset(-30f, 0f))
+        // Slow drag (not a fast fling) so velocity doesn't commit the swipe past the threshold.
+        moveBy(Offset(-30f, 0f), delayMillis = 500L)
         up()
       }
     rule.waitForIdle()

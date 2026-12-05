@@ -3,7 +3,6 @@ package dev.fanfly.wingslog.core.ui.bar
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -16,7 +15,6 @@ import org.jetbrains.compose.resources.stringResource
 import wingslog.core.sharedassets.generated.resources.Res
 import wingslog.core.sharedassets.generated.resources.back
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WingsLogTopAppBar(
   title: String,

@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -65,7 +64,6 @@ private val ProfileAvatarSize = 96.dp
  * Certifications card, and — for someone other than you — the way to remove them. Your own record
  * also shows the account email, read-only, since the sign-in provider owns it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditTechnicianScreen(
   viewModel: EditTechnicianViewModel,

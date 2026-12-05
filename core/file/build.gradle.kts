@@ -10,7 +10,11 @@ kotlin {
 
   android {
     namespace = "dev.fanfly.wingslog.core.file"
-    compileSdk = 37
+    compileSdk {
+      version = release(37) {
+        minorApiLevel = 1
+      }
+    }
     minSdk = 33
 
     withHostTest {

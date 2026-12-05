@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -62,7 +61,6 @@ private const val CODE_LENGTH = 8
  * (#164), so a per-keystroke lookup would lock a user out of their own invite. Validation here is
  * purely local (shape only); the server is consulted once, on submit.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EnterInviteCodeScreen(
   onSubmit: (rawCode: String) -> Unit,
