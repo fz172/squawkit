@@ -622,6 +622,369 @@ class LogbookExportArchiveBuilderTest {
     assertThat(entries.keys.filter { it.contains("/attachments/") }).isEmpty()
   }
 
+  @Test
+  fun buildEntries_matchesBladeSerialLogsAddsPropSquawksAndOmitsUndeclaredBladeFields() =
+    runTest {
+      val squawk = Squawk(
+        id = "sq-prop-1",
+        title = "Prop spinner crack",
+        addressed_by_log_id = "log-blade",
+      )
+      val plane = Thing(
+        id = "thing-1",
+        spec = listOf(
+          Spec(key = "make", value_ = "Cessna"),
+          Spec(key = "model", value_ = "172"),
+          Spec(key = "serial", value_ = "172001"),
+          Spec(key = "tail_number", value_ = "N12345"),
+        ),
+        components = listOf(
+          Component(
+            slot_key = "engine",
+            make = "Lycoming",
+            model = "IO-360",
+            serial = "ENG-1",
+            children = listOf(
+              Component(
+                slot_key = "propeller",
+                make = "McCauley",
+                model = "2A34C",
+                serial = "HUB-1",
+                children = listOf(
+                  Component(slot_key = "blade", serial = "BLD-1"),
+                  Component(slot_key = "blade", serial = "BLD-2"),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+      val logs = listOf(
+        MaintenanceLog(
+          id = "log-blade",
+          timestamp = WireInstant.ofEpochSecond(1_750_000_000L),
+          component_type = ComponentType.COMPONENT_PROPELLER,
+          component_serial = "BLD-1",
+          readings = listOf(
+            MeterReading(meter_key = MeterKeys.PROP_HOURS, value_ = 410.0),
+            MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1410.0),
+            MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 510.0),
+          ),
+          work_description = "Repaired blade BLD-1 and replaced spinner",
+          squawk_ids = listOf(squawk.id),
+        ),
+        MaintenanceLog(
+          id = "log-prop-blank",
+          timestamp = WireInstant.ofEpochSecond(1_751_000_000L),
+          component_type = ComponentType.COMPONENT_PROPELLER,
+          component_serial = "",
+          readings = listOf(
+            MeterReading(meter_key = MeterKeys.PROP_HOURS, value_ = 420.0),
+          ),
+          work_description = "Dynamic prop balance",
+        ),
+        MaintenanceLog(
+          id = "log-eng-blank",
+          timestamp = WireInstant.ofEpochSecond(1_752_000_000L),
+          component_type = ComponentType.COMPONENT_ENGINE,
+          component_serial = "",
+          readings = listOf(
+            MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 520.0),
+          ),
+          work_description = "Single-engine unattributed oil top-up",
+        ),
+      )
+      val bundle = thingBundle(
+        logs = logs,
+        squawks = listOf(squawk),
+        thing = plane,
+      )
+
+      val entries = LogbookExportArchiveBuilder(
+        templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      ).buildEntries(
+        request = ExportRequest(
+          thingIds = listOf(ThingId(bundle.thing.id)),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        bundles = listOf(bundle),
+        attachmentManifests = emptyMap(),
+        generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+        timeZone = TimeZone.UTC,
+      )
+        .associateBy { it.path }
+
+      val engineCsv = requireNotNull(entries["$thingFolder/csv/02_Engine.csv"]?.bytes?.decodeToString())
+      val propellerCsv = requireNotNull(entries["$thingFolder/csv/03_Propeller.csv"]?.bytes?.decodeToString())
+      val workbookEntries = readZipEntries(
+        requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+      )
+
+      assertThat(entries.keys).doesNotContain("$thingFolder/csv/04_Other_Logs.csv")
+      assertThat(engineCsv).contains("Single-engine unattributed oil top-up")
+      assertThat(propellerCsv).contains("Blade 1 Serial,BLD-1")
+      assertThat(propellerCsv).contains("Blade 2 Serial,BLD-2")
+      assertThat(propellerCsv).doesNotContain("Blade 1 Make")
+      assertThat(propellerCsv).doesNotContain("Blade 1 Model")
+      assertThat(propellerCsv).contains(
+        "Date,Prop Time,Airframe Time,Engine Time,Work Description,Inspections,Reference Numbers,Squawks Addressed,Technician,Cert Type,Cert #,Attachments"
+      )
+      assertThat(propellerCsv).contains("Repaired blade BLD-1 and replaced spinner")
+      assertThat(propellerCsv).contains("Prop spinner crack")
+      assertThat(propellerCsv).contains("510.0")
+      assertThat(propellerCsv).contains("Dynamic prop balance")
+      assertThat(workbookEntries.values.joinToString("\n")).contains("Repaired blade BLD-1 and replaced spinner")
+    }
+
+  @Test
+  fun buildEntries_routesTwinEngineLogsWithoutDropsOrDuplicates() = runTest {
+    val twin = Thing(
+      id = "twin-1",
+      spec = listOf(
+        Spec(key = "make", value_ = "Beechcraft"),
+        Spec(key = "model", value_ = "Baron 58"),
+        Spec(key = "serial", value_ = "TH-1"),
+        Spec(key = "tail_number", value_ = "N58BE"),
+      ),
+      components = listOf(
+        Component(
+          slot_key = "engine",
+          make = "Continental",
+          model = "IO-550",
+          serial = "ENG-L",
+          children = listOf(
+            Component(
+              slot_key = "propeller",
+              make = "Hartzell",
+              serial = "HUB-L",
+              children = listOf(Component(slot_key = "blade", serial = "BLD-L1")),
+            )
+          ),
+        ),
+        Component(
+          slot_key = "engine",
+          make = "Continental",
+          model = "IO-550",
+          serial = "ENG-R",
+          children = listOf(
+            Component(
+              slot_key = "propeller",
+              make = "Hartzell",
+              serial = "HUB-R",
+              children = listOf(Component(slot_key = "blade", serial = "BLD-R1")),
+            )
+          ),
+        ),
+      ),
+    )
+    val logs = listOf(
+      MaintenanceLog(
+        id = "af-1",
+        component_type = ComponentType.COMPONENT_AIRFRAME,
+        work_description = "LOG_AF",
+      ),
+      MaintenanceLog(
+        id = "eng-1",
+        component_type = ComponentType.COMPONENT_ENGINE,
+        component_serial = "ENG-L",
+        work_description = "LOG_ENG_L",
+      ),
+      MaintenanceLog(
+        id = "eng-2",
+        component_type = ComponentType.COMPONENT_ENGINE,
+        component_serial = "ENG-R",
+        work_description = "LOG_ENG_R",
+      ),
+      MaintenanceLog(
+        id = "eng-blank",
+        component_type = ComponentType.COMPONENT_ENGINE,
+        component_serial = "",
+        work_description = "LOG_ENG_BLANK",
+      ),
+      MaintenanceLog(
+        id = "eng-old",
+        component_type = ComponentType.COMPONENT_ENGINE,
+        component_serial = "ENG-OLD",
+        work_description = "LOG_ENG_OLD",
+      ),
+      MaintenanceLog(
+        id = "prop-hub",
+        component_type = ComponentType.COMPONENT_PROPELLER,
+        component_serial = "HUB-L",
+        work_description = "LOG_PROP_HUB_L",
+      ),
+      MaintenanceLog(
+        id = "prop-blade",
+        component_type = ComponentType.COMPONENT_PROPELLER,
+        component_serial = "BLD-L1",
+        work_description = "LOG_PROP_BLADE_L1",
+      ),
+      MaintenanceLog(
+        id = "prop-blank",
+        component_type = ComponentType.COMPONENT_PROPELLER,
+        component_serial = "",
+        work_description = "LOG_PROP_BLANK",
+      ),
+      MaintenanceLog(
+        id = "unknown-1",
+        component_type = ComponentType.COMPONENT_UNKNOWN,
+        work_description = "LOG_UNKNOWN",
+      ),
+    )
+    val bundle = thingBundle(logs = logs, thing = twin)
+    val twinFolder = "N58BE_Beechcraft_Baron_58"
+
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    )
+      .associateBy { it.path }
+
+    val afCsv = requireNotNull(entries["$twinFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
+    val e1Csv = requireNotNull(entries["$twinFolder/csv/02_Engine_1.csv"]?.bytes?.decodeToString())
+    val e2Csv = requireNotNull(entries["$twinFolder/csv/02_Engine_2.csv"]?.bytes?.decodeToString())
+    val p1Csv = requireNotNull(entries["$twinFolder/csv/03_Propeller_1.csv"]?.bytes?.decodeToString())
+    val p2Csv = requireNotNull(entries["$twinFolder/csv/03_Propeller_2.csv"]?.bytes?.decodeToString())
+    val otherCsv = requireNotNull(entries["$twinFolder/csv/04_Other_Logs.csv"]?.bytes?.decodeToString())
+
+    assertThat(afCsv).contains("LOG_AF")
+    assertThat(e1Csv).contains("LOG_ENG_L")
+    assertThat(e1Csv).doesNotContain("LOG_ENG_R")
+    assertThat(e1Csv).doesNotContain("LOG_ENG_BLANK")
+    assertThat(e2Csv).contains("LOG_ENG_R")
+    assertThat(e2Csv).doesNotContain("LOG_ENG_L")
+    assertThat(e2Csv).doesNotContain("LOG_ENG_BLANK")
+    assertThat(p1Csv).contains("LOG_PROP_HUB_L")
+    assertThat(p1Csv).contains("LOG_PROP_BLADE_L1")
+    assertThat(p1Csv).doesNotContain("LOG_PROP_BLANK")
+    assertThat(p2Csv).doesNotContain("LOG_PROP_BLANK")
+
+    assertThat(otherCsv).contains("LOG_ENG_BLANK")
+    assertThat(otherCsv).contains("LOG_ENG_OLD")
+    assertThat(otherCsv).contains("LOG_PROP_BLANK")
+    assertThat(otherCsv).contains("LOG_UNKNOWN")
+    assertThat(otherCsv).contains("Component,Component Serial")
+    assertThat(otherCsv).contains("ENG-OLD")
+
+    // Verify every single log appears in exactly one CSV log table (no drops, no duplicates).
+    val combinedLogTables = listOf(afCsv, e1Csv, e2Csv, p1Csv, p2Csv, otherCsv)
+    val markers = listOf(
+      "LOG_AF",
+      "LOG_ENG_L",
+      "LOG_ENG_R",
+      "LOG_ENG_BLANK",
+      "LOG_ENG_OLD",
+      "LOG_PROP_HUB_L",
+      "LOG_PROP_BLADE_L1",
+      "LOG_PROP_BLANK",
+      "LOG_UNKNOWN",
+    )
+    markers.forEach { marker ->
+      val occurrences = combinedLogTables.sumOf { table ->
+        table.lines().count { line -> line.contains(marker) }
+      }
+      assertThat(occurrences).isEqualTo(1)
+    }
+
+    val workbookEntries = readZipEntries(
+      requireNotNull(entries["$twinFolder/SquawkIt_Logs_N58BE_20260520.xlsx"]?.bytes)
+    )
+    assertThat(workbookEntries["xl/workbook.xml"]).contains("<sheet name=\"04 Other Logs\"")
+    val pdf = requireNotNull(entries["$twinFolder/N58BE_Beechcraft_Baron_58.pdf"]?.bytes?.decodeToString())
+    assertThat(pdf).contains("(04 Other Logs)")
+  }
+
+  @Test
+  fun buildEntries_emitsCrossMeterColumnsConditionallyWhenRecorded() = runTest {
+    val withCrossMeters = thingBundle(
+      logs = listOf(
+        MaintenanceLog(
+          id = "af-cross",
+          component_type = ComponentType.COMPONENT_AIRFRAME,
+          readings = listOf(
+            MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1000.0),
+            MeterReading(meter_key = MeterKeys.PROP_HOURS, value_ = 250.5),
+          ),
+          work_description = "Airframe with prop time",
+        ),
+        MaintenanceLog(
+          id = "eng-cross",
+          component_type = ComponentType.COMPONENT_ENGINE,
+          readings = listOf(
+            MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 500.0),
+            MeterReading(meter_key = MeterKeys.PROP_HOURS, value_ = 250.5),
+          ),
+          work_description = "Engine with prop time",
+        ),
+      ),
+    )
+
+    val entriesWith = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(withCrossMeters.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.CSV),
+      ),
+      bundles = listOf(withCrossMeters),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val afHeaderWith = requireNotNull(entriesWith["$thingFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
+      .lineSequence().first()
+    val engHeaderWith = requireNotNull(entriesWith["$thingFolder/csv/02_Engine_Unknown.csv"]?.bytes?.decodeToString())
+      .lines().first { it.startsWith("Date,") }
+    val propHeaderWithout = requireNotNull(entriesWith["$thingFolder/csv/03_Propeller_Unknown.csv"]?.bytes?.decodeToString())
+      .lines().first { it.startsWith("Date,") }
+
+    assertThat(afHeaderWith).contains("Date,Airframe Time,Engine Time,Prop Time,Work Description")
+    assertThat(engHeaderWith).contains("Date,Engine Time,Airframe Time,Prop Time,Work Description")
+    assertThat(propHeaderWithout).doesNotContain("Engine Time")
+
+    val withoutCrossMeters = thingBundle(
+      logs = listOf(
+        MaintenanceLog(
+          id = "af-plain",
+          component_type = ComponentType.COMPONENT_AIRFRAME,
+          readings = listOf(MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1000.0)),
+          work_description = "Plain airframe",
+        ),
+      ),
+    )
+    val entriesWithout = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(withoutCrossMeters.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.CSV),
+      ),
+      bundles = listOf(withoutCrossMeters),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val afHeaderWithout = requireNotNull(entriesWithout["$thingFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
+      .lineSequence().first()
+    assertThat(afHeaderWithout).doesNotContain("Prop Time")
+  }
+
   private fun thingBundle(
     logs: List<MaintenanceLog>,
     squawks: List<Squawk> = emptyList(),

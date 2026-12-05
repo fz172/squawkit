@@ -191,6 +191,8 @@ class LogbookExportArchiveBuilder(
         ),
       )
     }
+    val engines = bundle.thing.allComponentsInSlot(SlotKeys.ENGINE)
+    val partitioned = partitionAirplaneLogs(bundle.logs, engines)
     return ThingExport(
       bundle = bundle,
       attachments = attachments,
@@ -208,47 +210,75 @@ class LogbookExportArchiveBuilder(
           LogbookExportTable(
             csvPath = "01_Airframe.csv",
             sheetName = "01 Airframe",
-            rows = airframeRows(bundle, attachments, timeZone),
+            rows = airframeRows(bundle, attachments, partitioned.airframeLogs, timeZone),
           )
         )
-        bundle.thing.allComponentsInSlot(SlotKeys.ENGINE)
-          .forEachIndexed { index, engine ->
-            add(
-              LogbookExportTable(
-                csvPath = engineCsvName(bundle.thing, index),
-                sheetName = engineSheetName(bundle.thing, index),
-                rows = engineRows(bundle, attachments, engine, index, timeZone),
-              )
+        engines.forEachIndexed { index, engine ->
+          add(
+            LogbookExportTable(
+              csvPath = engineCsvName(bundle.thing, index),
+              sheetName = engineSheetName(bundle.thing, index),
+              rows = engineRows(
+                bundle,
+                attachments,
+                engine,
+                index,
+                partitioned.engineLogsByIndex[index],
+                timeZone,
+              ),
             )
-            add(
-              LogbookExportTable(
-                csvPath = propellerCsvName(bundle.thing, index),
-                sheetName = propellerSheetName(bundle.thing, index),
-                rows = propellerRows(
-                  bundle,
-                  attachments,
-                  engine.childInSlot(SlotKeys.PROPELLER),
-                  index,
-                  timeZone
-                ),
-              )
+          )
+          add(
+            LogbookExportTable(
+              csvPath = propellerCsvName(bundle.thing, index),
+              sheetName = propellerSheetName(bundle.thing, index),
+              rows = propellerRows(
+                bundle,
+                attachments,
+                engine.childInSlot(SlotKeys.PROPELLER),
+                index,
+                partitioned.propellerLogsByIndex[index],
+                timeZone,
+              ),
             )
-          }
-        if (bundle.thing.allComponentsInSlot(SlotKeys.ENGINE)
-            .isEmpty()
-        ) {
+          )
+        }
+        if (engines.isEmpty()) {
           add(
             LogbookExportTable(
               csvPath = "02_Engine_Unknown.csv",
               sheetName = "02 Engine Unknown",
-              rows = engineRows(bundle, attachments, null, 0, timeZone),
+              rows = engineRows(
+                bundle,
+                attachments,
+                null,
+                0,
+                partitioned.engineLogsByIndex[0],
+                timeZone,
+              ),
             )
           )
           add(
             LogbookExportTable(
               csvPath = "03_Propeller_Unknown.csv",
               sheetName = "03 Prop Unknown",
-              rows = propellerRows(bundle, attachments, null, 0, timeZone),
+              rows = propellerRows(
+                bundle,
+                attachments,
+                null,
+                0,
+                partitioned.propellerLogsByIndex[0],
+                timeZone,
+              ),
+            )
+          )
+        }
+        if (partitioned.otherLogs.isNotEmpty()) {
+          add(
+            LogbookExportTable(
+              csvPath = "04_Other_Logs.csv",
+              sheetName = "04 Other Logs",
+              rows = otherAirplaneLogRows(bundle, attachments, partitioned.otherLogs, timeZone),
             )
           )
         }
@@ -356,41 +386,49 @@ class LogbookExportArchiveBuilder(
   private fun airframeRows(
     bundle: ThingBundle,
     attachments: AttachmentExportManifest,
+    logs: List<MaintenanceLog>,
     timeZone: TimeZone,
   ): List<List<String>> =
     buildList {
       val engineTimeHeader =
         if (bundle.thing.allComponentsInSlot(SlotKeys.ENGINE).size <= 1) "Engine Time"
         else "Engine 1 Time"
+      val showPropTime = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
       add(
-        listOf(
-          "Date",
-          "Airframe Time",
-          engineTimeHeader,
-          "Work Description",
-          "Inspections",
-          "Reference Numbers",
-          "Squawks Addressed",
-          "Technician",
-          "Cert Type",
-          "Cert #",
-          "Attachments",
-        )
-      )
-      bundle.logs
-        .filter { it.component_type == ComponentType.COMPONENT_AIRFRAME }
-        .forEach {
-          add(
-            logRow(
-              bundle,
-              attachments,
-              it,
-              it.readingFor(MeterKeys.AIRFRAME_HOURS) ?: 0.0,
-              it.readingFor(MeterKeys.ENGINE_HOURS) ?: 0.0,
-              timeZone
+        buildList {
+          add("Date")
+          add("Airframe Time")
+          add(engineTimeHeader)
+          if (showPropTime) add("Prop Time")
+          addAll(
+            listOf(
+              "Work Description",
+              "Inspections",
+              "Reference Numbers",
+              "Squawks Addressed",
+              "Technician",
+              "Cert Type",
+              "Cert #",
+              "Attachments",
             )
           )
         }
+      )
+      logs.forEach { log ->
+        add(
+          logbookRow(
+            bundle = bundle,
+            attachments = attachments,
+            log = log,
+            meterValues = buildList {
+              add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
+              add(log.readingFor(MeterKeys.ENGINE_HOURS))
+              if (showPropTime) add(log.readingFor(MeterKeys.PROP_HOURS))
+            },
+            timeZone = timeZone,
+          )
+        )
+      }
     }
 
   private fun engineRows(
@@ -398,6 +436,7 @@ class LogbookExportArchiveBuilder(
     attachments: AttachmentExportManifest,
     engine: Component?,
     index: Int,
+    logs: List<MaintenanceLog>,
     timeZone: TimeZone,
   ): List<List<String>> =
     buildList {
@@ -406,39 +445,42 @@ class LogbookExportArchiveBuilder(
       add(listOf("Model", engine?.model.orEmpty()))
       add(listOf("Serial", engine?.serial.orEmpty()))
       add(emptyList())
+      val showPropTime = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
       add(
-        listOf(
-          "Date",
-          "Engine Time",
-          "Airframe Time",
-          "Work Description",
-          "Inspections",
-          "Reference Numbers",
-          "Squawks Addressed",
-          "Technician",
-          "Cert Type",
-          "Cert #",
-          "Attachments",
-        )
-      )
-      val serial = engine?.serial.orEmpty()
-      bundle.logs
-        .filter {
-          it.component_type == ComponentType.COMPONENT_ENGINE &&
-            (serial.isBlank() || it.component_serial == serial)
-        }
-        .forEach {
-          add(
-            logRow(
-              bundle,
-              attachments,
-              it,
-              it.readingFor(MeterKeys.ENGINE_HOURS) ?: 0.0,
-              it.readingFor(MeterKeys.AIRFRAME_HOURS) ?: 0.0,
-              timeZone
+        buildList {
+          add("Date")
+          add("Engine Time")
+          add("Airframe Time")
+          if (showPropTime) add("Prop Time")
+          addAll(
+            listOf(
+              "Work Description",
+              "Inspections",
+              "Reference Numbers",
+              "Squawks Addressed",
+              "Technician",
+              "Cert Type",
+              "Cert #",
+              "Attachments",
             )
           )
         }
+      )
+      logs.forEach { log ->
+        add(
+          logbookRow(
+            bundle = bundle,
+            attachments = attachments,
+            log = log,
+            meterValues = buildList {
+              add(log.readingFor(MeterKeys.ENGINE_HOURS))
+              add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
+              if (showPropTime) add(log.readingFor(MeterKeys.PROP_HOURS))
+            },
+            timeZone = timeZone,
+          )
+        )
+      }
     }
 
   private fun propellerRows(
@@ -446,6 +488,7 @@ class LogbookExportArchiveBuilder(
     attachments: AttachmentExportManifest,
     propeller: Component?,
     index: Int,
+    logs: List<MaintenanceLog>,
     timeZone: TimeZone,
   ): List<List<String>> =
     buildList {
@@ -454,54 +497,193 @@ class LogbookExportArchiveBuilder(
       add(listOf("Hub Make", hub?.make.orEmpty()))
       add(listOf("Hub Model", hub?.model.orEmpty()))
       add(listOf("Hub Serial", hub?.serial.orEmpty()))
+      val bladeFields = (bundle.thing.template ?: bundle.thing.templateOf())
+        .findComponentSlot(SlotKeys.BLADE)
+        ?.declaredFields()
+        ?: ComponentField.entries
       propeller?.childrenInSlot(SlotKeys.BLADE)
         .orEmpty()
         .forEachIndexed { bladeIndex, blade ->
-          add(listOf("Blade ${bladeIndex + 1} Make", blade.make))
-          add(listOf("Blade ${bladeIndex + 1} Model", blade.model))
-          add(listOf("Blade ${bladeIndex + 1} Serial", blade.serial))
+          bladeFields.forEach { field ->
+            add(
+              listOf(
+                "Blade ${bladeIndex + 1} ${field.exportLabel()}",
+                blade.valueOf(field),
+              )
+            )
+          }
         }
       add(emptyList())
+      val showEngineTime = logs.any { it.readingFor(MeterKeys.ENGINE_HOURS) != null }
       add(
-        listOf(
-          "Date",
-          "Prop Time",
-          "Airframe Time",
-          "Work Description",
-          "Inspections",
-          "Reference Numbers",
-          "Technician",
-          "Cert Type",
-          "Cert #",
-          "Attachments",
-        )
-      )
-      val serial = hub?.serial.orEmpty()
-      bundle.logs
-        .filter {
-          it.component_type == ComponentType.COMPONENT_PROPELLER &&
-            (serial.isBlank() || it.component_serial == serial)
-        }
-        .forEach { log ->
-          val technician = log.resolveTechnician(bundle)
-          add(
+        buildList {
+          add("Date")
+          add("Prop Time")
+          add("Airframe Time")
+          if (showEngineTime) add("Engine Time")
+          addAll(
             listOf(
-              log.timestamp.date(timeZone),
-              log.readingFor(MeterKeys.PROP_HOURS)
-                .formatHours(),
-              log.readingFor(MeterKeys.AIRFRAME_HOURS)
-                .formatHours(),
-              log.work_description,
-              log.inspectionTitles(bundle),
-              log.referenceNumbers(bundle),
-              technician?.name.orEmpty(),
-              technician.certTypeLabel(),
-              technician.certNumbers(),
-              log.attachments.attachmentCell(attachments, bundle),
+              "Work Description",
+              "Inspections",
+              "Reference Numbers",
+              "Squawks Addressed",
+              "Technician",
+              "Cert Type",
+              "Cert #",
+              "Attachments",
             )
           )
         }
+      )
+      logs.forEach { log ->
+        add(
+          logbookRow(
+            bundle = bundle,
+            attachments = attachments,
+            log = log,
+            meterValues = buildList {
+              add(log.readingFor(MeterKeys.PROP_HOURS))
+              add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
+              if (showEngineTime) add(log.readingFor(MeterKeys.ENGINE_HOURS))
+            },
+            timeZone = timeZone,
+          )
+        )
+      }
     }
+
+  private fun otherAirplaneLogRows(
+    bundle: ThingBundle,
+    attachments: AttachmentExportManifest,
+    logs: List<MaintenanceLog>,
+    timeZone: TimeZone,
+  ): List<List<String>> =
+    buildList {
+      val showSerial = logs.any { it.component_serial.isNotBlank() }
+      val showAirframe = logs.any { it.readingFor(MeterKeys.AIRFRAME_HOURS) != null }
+      val showEngine = logs.any { it.readingFor(MeterKeys.ENGINE_HOURS) != null }
+      val showProp = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
+      add(
+        buildList {
+          add("Date")
+          add("Component")
+          if (showSerial) add("Component Serial")
+          if (showAirframe) add("Airframe Time")
+          if (showEngine) add("Engine Time")
+          if (showProp) add("Prop Time")
+          addAll(
+            listOf(
+              "Work Description",
+              "Inspections",
+              "Reference Numbers",
+              "Squawks Addressed",
+              "Technician",
+              "Cert Type",
+              "Cert #",
+              "Attachments",
+            )
+          )
+        }
+      )
+      logs.forEach { log ->
+        add(
+          logbookRow(
+            bundle = bundle,
+            attachments = attachments,
+            log = log,
+            componentLabel = log.component_type.label(),
+            componentSerial = if (showSerial) log.component_serial else null,
+            meterValues = buildList {
+              if (showAirframe) add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
+              if (showEngine) add(log.readingFor(MeterKeys.ENGINE_HOURS))
+              if (showProp) add(log.readingFor(MeterKeys.PROP_HOURS))
+            },
+            timeZone = timeZone,
+          )
+        )
+      }
+    }
+
+  /**
+   * Partitions Airplane logs into Airframe, per-Engine, per-Propeller, and Other fallback buckets so
+   * every log appears in exactly one table (zero silent drops, zero multi-engine duplication).
+   */
+  private fun partitionAirplaneLogs(
+    logs: List<MaintenanceLog>,
+    engines: List<Component>,
+  ): PartitionedAirplaneLogs {
+    val airframeLogs = mutableListOf<MaintenanceLog>()
+    val engineSlotCount = maxOf(engines.size, 1)
+    val engineLogsByIndex = List(engineSlotCount) { mutableListOf<MaintenanceLog>() }
+    val propellerLogsByIndex = List(engineSlotCount) { mutableListOf<MaintenanceLog>() }
+    val otherLogs = mutableListOf<MaintenanceLog>()
+
+    val propellers: List<Component?> = if (engines.isEmpty()) {
+      listOf(null)
+    } else {
+      engines.map { it.childInSlot(SlotKeys.PROPELLER) }
+    }
+    val propellerSerialSets = propellers.map { it.propellerSerials() }
+
+    logs.forEach { log ->
+      when (log.component_type) {
+        ComponentType.COMPONENT_AIRFRAME -> airframeLogs += log
+
+        ComponentType.COMPONENT_ENGINE -> {
+          val logSerial = log.component_serial.trim()
+          if (logSerial.isBlank()) {
+            if (engines.size <= 1) engineLogsByIndex[0] += log else otherLogs += log
+          } else {
+            val matchIndex = engines.indexOfFirst { engine ->
+              val engineSerial = engine.serial.trim()
+              engineSerial.isNotBlank() && engineSerial == logSerial
+            }
+            if (matchIndex >= 0) engineLogsByIndex[matchIndex] += log else otherLogs += log
+          }
+        }
+
+        ComponentType.COMPONENT_PROPELLER -> {
+          val logSerial = log.component_serial.trim()
+          if (logSerial.isBlank()) {
+            if (propellers.size <= 1) propellerLogsByIndex[0] += log else otherLogs += log
+          } else {
+            val matchIndex = propellerSerialSets.indexOfFirst { serials -> logSerial in serials }
+            if (matchIndex >= 0) propellerLogsByIndex[matchIndex] += log else otherLogs += log
+          }
+        }
+
+        ComponentType.COMPONENT_UNKNOWN -> otherLogs += log
+      }
+    }
+
+    return PartitionedAirplaneLogs(
+      airframeLogs = airframeLogs,
+      engineLogsByIndex = engineLogsByIndex,
+      propellerLogsByIndex = propellerLogsByIndex,
+      otherLogs = otherLogs,
+    )
+  }
+
+  private fun Component?.propellerSerials(): Set<String> {
+    if (this == null) return emptySet()
+    return buildSet {
+      serial.trim()
+        .takeIf { it.isNotBlank() }
+        ?.let(::add)
+      childrenInSlot(SlotKeys.BLADE).forEach { blade ->
+        blade.serial.trim()
+          .takeIf { it.isNotBlank() }
+          ?.let(::add)
+      }
+    }
+  }
+
+  private data class PartitionedAirplaneLogs(
+    val airframeLogs: List<MaintenanceLog>,
+    val engineLogsByIndex: List<List<MaintenanceLog>>,
+    val propellerLogsByIndex: List<List<MaintenanceLog>>,
+    val otherLogs: List<MaintenanceLog>,
+  )
 
   private fun complianceRows(
     bundle: ThingBundle,
@@ -957,6 +1139,17 @@ class LogbookExportArchiveBuilder(
   }
 
 
+  private fun ThingTemplate?.findComponentSlot(slotKey: String): ComponentSlot? {
+    fun search(slots: List<ComponentSlot>): ComponentSlot? {
+      slots.forEach { slot ->
+        if (slot.slot_key == slotKey) return slot
+        search(slot.children)?.let { return it }
+      }
+      return null
+    }
+    return this?.let { search(it.component_slots) }
+  }
+
   /** Empty `spec_keys` means all three, so a preset that has not thought about it is unchanged. */
   private fun ComponentSlot.declaredFields(): List<ComponentField> =
     if (spec_keys.isEmpty()) ComponentField.entries
@@ -1223,28 +1416,30 @@ class LogbookExportArchiveBuilder(
       .trim('_')
       .ifBlank { "Records" }
 
-  private fun logRow(
+  private fun logbookRow(
     bundle: ThingBundle,
     attachments: AttachmentExportManifest,
     log: MaintenanceLog,
-    primaryHours: Double,
-    secondaryHours: Double,
+    meterValues: List<Double?>,
     timeZone: TimeZone,
+    componentLabel: String? = null,
+    componentSerial: String? = null,
   ): List<String> {
     val technician = log.resolveTechnician(bundle)
-    return listOf(
-      log.timestamp.date(timeZone),
-      primaryHours.formatHours(),
-      secondaryHours.formatHours(),
-      log.work_description,
-      log.inspectionTitles(bundle),
-      log.referenceNumbers(bundle),
-      log.squawkTitles(bundle),
-      technician?.name.orEmpty(),
-      technician.certTypeLabel(),
-      technician.certNumbers(),
-      log.attachments.attachmentCell(attachments, bundle),
-    )
+    return buildList {
+      add(log.timestamp.date(timeZone))
+      componentLabel?.let(::add)
+      componentSerial?.let(::add)
+      meterValues.forEach { value -> add(value.formatHours()) }
+      add(log.work_description)
+      add(log.inspectionTitles(bundle))
+      add(log.referenceNumbers(bundle))
+      add(log.squawkTitles(bundle))
+      add(technician?.name.orEmpty())
+      add(technician.certTypeLabel())
+      add(technician.certNumbers())
+      add(log.attachments.attachmentCell(attachments, bundle))
+    }
   }
 
   private fun csvEntry(
