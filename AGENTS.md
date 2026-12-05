@@ -307,11 +307,10 @@ their own subscription — the host's entitlement governs and the blob broker en
 | Is a developer overriding it locally?       | `DeveloperOptionsManager` / `DeveloperFlags`          |
 
 `AppCapability` fields: `isDeveloperOptionsSupported`, `isCameraCaptureSupported`,
-`isAnonymousLoginSupported`, `isAdsSupported`, `isDataLogsSupported` (the data-log rollout switch:
-developer builds only until V1 ships, see `docs/datalog/`). Constructed once per host at Koin
-startup via
-`createAppCapability(isDeveloperBuild)`. Search and filter is unconditional on every host as of #854
-and carries no flag.
+`isAnonymousLoginSupported`, `isAdsSupported`, plus optional host links (`supportUrl`, `termsUrl`,
+`storeListingUrl`). Constructed once per host at Koin startup via
+`createAppCapability(isDeveloperBuild)`. Search and filter (#854) and data logs (#1056) are
+unconditional on every host and carry no flag.
 
 `SubscriptionManager` gates: `status()`, `entitlement()`, `canUploadAttachments()` (links stay
 free),
