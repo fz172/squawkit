@@ -156,17 +156,27 @@ private class PdfLayoutEngine(
   private fun drawTableSection(section: PdfTableSection) {
     if (section.rows.isEmpty()) return
     val bodyRows = section.rows.drop(1)
-    val profile = tableProfile(section.title, section.rows.first())
+    val profile = buildPdfTableProfile(section.rows.first())
     val header = profile.headerLabels
     val columnWidths = profile.columnWidths
     val headerHeight =
-      estimateTableRowHeight(header, columnWidths, profile.headerFontSize)
+      estimateTableRowHeight(
+        header,
+        columnWidths,
+        profile.headerFontSize,
+        header = true
+      )
     ensureSpace(sectionTitleHeight(section.title) + headerHeight + ROW_GAP)
     drawSectionTitle(section.title)
     drawTableHeader(header, columnWidths, profile.headerFontSize)
     bodyRows.forEach { row ->
       val rowHeight =
-        estimateTableRowHeight(row, columnWidths, profile.bodyFontSize)
+        estimateTableRowHeight(
+          row,
+          columnWidths,
+          profile.bodyFontSize,
+          header = false
+        )
       if (!hasSpace(rowHeight)) {
         startNewPage()
         drawSectionTitle("${section.title} (cont.)")
@@ -188,7 +198,7 @@ private class PdfLayoutEngine(
     widths: List<Float>,
     fontSize: Float
   ) {
-    val height = estimateTableRowHeight(header, widths, fontSize)
+    val height = estimateTableRowHeight(header, widths, fontSize, header = true)
     page.fillRect(
       PAGE_MARGIN,
       cursorY,
@@ -237,181 +247,6 @@ private class PdfLayoutEngine(
     cursorY += height + ROW_GAP
   }
 
-  private fun tableProfile(
-    sectionTitle: String,
-    header: List<String>
-  ): PdfTableProfile {
-    val title = sectionTitle.lowercase()
-    val aliases = when {
-      title.contains("tasks") || title.contains("compliance") -> listOf(
-        "Title",
-        "Comp.",
-        "Type",
-        "Ref #",
-        "Auth.",
-        "Schedule",
-        "Last Date",
-        "Last Hrs",
-        "Next Date",
-        "Next Hrs",
-        "One-Time",
-        "Notes",
-        "Details"
-      )
-
-      title.contains("squawk") -> listOf(
-        "Created",
-        "Title",
-        "Description",
-        "Priority",
-        "Comp.",
-        "Serial",
-        "Status",
-        "Action Date"
-      )
-
-      title.contains("airframe") || title.contains("engine") || title.contains("prop") -> listOf(
-        "Date",
-        shortenTimeHeader(header.getOrElse(1) { "" }),
-        shortenTimeHeader(header.getOrElse(2) { "" }),
-        "Work Description",
-        "Inspections",
-        "Ref #",
-        header.getOrElse(6) { "" },
-        "Technician",
-        "Cert",
-        "Cert #",
-        "Attachments"
-      ).take(header.size)
-
-      else -> header.map { abbreviateHeader(it) }
-    }
-    val weights = when {
-      title.contains("tasks") || title.contains("compliance") -> listOf(
-        2.0f,
-        1.2f,
-        1.2f,
-        1.3f,
-        1.0f,
-        1.8f,
-        1.1f,
-        1.0f,
-        1.1f,
-        1.0f,
-        0.8f,
-        1.8f,
-        2.4f
-      )
-
-      title.contains("squawk") -> listOf(
-        1.0f,
-        1.5f,
-        4.0f,
-        0.9f,
-        1.0f,
-        1.1f,
-        1.6f,
-        1.1f
-      )
-
-      title.contains("airframe") -> listOf(
-        0.9f,
-        0.82f,
-        0.82f,
-        3.9f,
-        1.55f,
-        1.05f,
-        1.35f,
-        1.25f,
-        0.75f,
-        0.9f,
-        2.45f
-      )
-
-      title.contains("engine") -> listOf(
-        0.9f,
-        0.82f,
-        0.82f,
-        3.9f,
-        1.55f,
-        1.05f,
-        1.35f,
-        1.25f,
-        0.75f,
-        0.9f,
-        2.45f
-      )
-
-      title.contains("prop") -> listOf(
-        0.9f,
-        0.82f,
-        0.82f,
-        4.05f,
-        1.55f,
-        1.05f,
-        1.25f,
-        0.75f,
-        0.9f,
-        2.55f
-      )
-
-      else -> header.map(::defaultWeight)
-    }.take(header.size)
-    val totalWeight = weights.sum()
-      .takeIf { it > 0f } ?: 1f
-    return PdfTableProfile(
-      headerLabels = aliases.take(header.size),
-      columnWidths = weights.map { CONTENT_WIDTH * (it / totalWeight) },
-      headerFontSize = if (title.contains("tasks") || title.contains("compliance")) 8.1f else HEADER_FONT_SIZE,
-      bodyFontSize = if (title.contains("tasks") || title.contains("compliance")) 7.7f else TABLE_FONT_SIZE,
-    )
-  }
-
-  private fun abbreviateHeader(header: String): String =
-    when (header) {
-      "Reference Numbers" -> "Ref #"
-      "Squawks Addressed" -> "Squawks"
-      "Component Serial" -> "Serial"
-      "Work Description" -> "Work Description"
-      "Compliance Details" -> "Details"
-      "Task Details" -> "Details"
-      "Cert Type" -> "Cert"
-      "Addressed By - Date" -> "Addr. Date"
-      "Action Date" -> "Action Date"
-      "Last Complied - Date" -> "Last Date"
-      "Last Complied - Meter" -> "Last Meter"
-      "Next Due - Date" -> "Next Date"
-      "Next Due - Meter" -> "Next Meter"
-      else -> header
-    }
-
-  private fun shortenTimeHeader(header: String): String =
-    when (header) {
-      "Airframe Time" -> "AF Time"
-      "Engine 1 Time" -> "Eng 1 Time"
-      "Engine Time" -> "Eng Time"
-      "Prop Time" -> "Prop Time"
-      else -> abbreviateHeader(header)
-    }
-
-  private fun defaultWeight(heading: String): Float =
-    when {
-      heading.contains("Description", ignoreCase = true) -> 4.2f
-      heading.contains("Notes", ignoreCase = true) -> 3.2f
-      heading.contains("Details", ignoreCase = true) -> 3.2f
-      heading.contains("Attachments", ignoreCase = true) -> 3.0f
-      heading.contains("Reference", ignoreCase = true) -> 2.0f
-      heading.contains("Technician", ignoreCase = true) -> 2.0f
-      heading.contains("Title", ignoreCase = true) -> 2.0f
-      heading.contains("Date", ignoreCase = true) -> 1.1f
-      heading.contains("Time", ignoreCase = true) -> 1.1f
-      heading.contains("Hours", ignoreCase = true) -> 1.1f
-      heading.contains("Status", ignoreCase = true) -> 1.1f
-      heading.contains("Type", ignoreCase = true) -> 1.1f
-      heading.contains("Cert", ignoreCase = true) -> 1.2f
-      else -> 1.4f
-    }
-
   private fun estimateCardHeight(card: PdfSummaryCard): Float {
     val labelWidth = 134f
     val valueWidth = CONTENT_WIDTH - CARD_PADDING * 3 - labelWidth
@@ -447,6 +282,7 @@ private class PdfLayoutEngine(
     row: List<String>,
     widths: List<Float>,
     fontSize: Float,
+    header: Boolean,
   ): Float {
     val tallest = widths.mapIndexed { index, width ->
       wrapText(
@@ -454,7 +290,7 @@ private class PdfLayoutEngine(
           .ifBlank { " " },
         width - CELL_PADDING * 2,
         fontSize,
-        bold = fontSize >= HEADER_FONT_SIZE
+        bold = header,
       )
         .height(fontSize)
     }
@@ -504,9 +340,10 @@ private class PdfLayoutEngine(
     fontSize: Float,
     bold: Boolean,
   ): List<String> {
-    if (text.isBlank()) return listOf(" ")
+    val normalized = normalizeForPdf(text)
+    if (normalized.isBlank()) return listOf(" ")
     val lines = mutableListOf<String>()
-    text.split('\n')
+    normalized.split('\n')
       .forEach { paragraph ->
         if (paragraph.isBlank()) {
           lines += " "
@@ -596,8 +433,8 @@ private object SimplePdfFileWriter {
       postfix = " ]"
     ) { "$it 0 R" }
     objects += "<< /Type /Pages /Kids $kids /Count ${pageContents.size} >>".encodeToByteArray()
-    objects += "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".encodeToByteArray()
-    objects += "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".encodeToByteArray()
+    objects += "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".encodeToByteArray()
+    objects += "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".encodeToByteArray()
 
     pageContents.forEachIndexed { index, content ->
       val contentObjectId = 6 + (index * 2)
@@ -614,12 +451,12 @@ private object SimplePdfFileWriter {
     return serialize(objects)
   }
 
-  private fun buildStreamObject(streamBytes: ByteArray): ByteArray =
-    buildString {
-      append("<< /Length ${streamBytes.size} >>\nstream\n")
-      append(streamBytes.decodeToString())
-      append("\nendstream")
-    }.encodeToByteArray()
+  private fun buildStreamObject(streamBytes: ByteArray): ByteArray {
+    val prefix =
+      "<< /Length ${streamBytes.size} >>\nstream\n".encodeToByteArray()
+    val suffix = "\nendstream".encodeToByteArray()
+    return prefix + streamBytes + suffix
+  }
 
   private fun serialize(objects: List<ByteArray>): ByteArray {
     val output = mutableListOf<Byte>()
@@ -683,7 +520,7 @@ private class PdfPageCanvas {
           )
         } Tm "
       )
-      commands.append("(${escape(line)}) Tj ET\n")
+      commands.append("(${encodeWinAnsiPdfLiteral(line)}) Tj ET\n")
     }
   }
 
@@ -742,16 +579,222 @@ private class PdfPageCanvas {
     )
   }
 
-  private fun escape(value: String): String =
-    value
-      .replace("\\", "\\\\")
-      .replace("(", "\\(")
-      .replace(")", "\\)")
-
   private fun format(value: Float): String =
     value.toString()
       .removeSuffix(".0")
 }
+
+private val ENGINE_NUMBERED_TIME_REGEX = Regex("^Engine (\\d+) Time$")
+private val PROP_NUMBERED_TIME_REGEX = Regex("^Prop(?:eller)? (\\d+) Time$")
+
+/**
+ * Derives PDF table header labels, column widths, and density-scaled font sizes purely from
+ * column header names so dynamic column subsets never misalign.
+ */
+internal fun buildPdfTableProfile(header: List<String>): PdfTableProfile {
+  val labels = header.map(::abbreviatePdfHeader)
+  val weights = header.map(::pdfColumnWeight)
+  val totalWeight = weights.sum()
+    .takeIf { it > 0f } ?: 1f
+  val compact = header.size >= 12
+  return PdfTableProfile(
+    headerLabels = labels,
+    columnWidths = weights.map { CONTENT_WIDTH * (it / totalWeight) },
+    headerFontSize = if (compact) 8.1f else HEADER_FONT_SIZE,
+    bodyFontSize = if (compact) 7.7f else TABLE_FONT_SIZE,
+  )
+}
+
+internal fun abbreviatePdfHeader(header: String): String =
+  when (header) {
+    "Airframe Time" -> "AF Time"
+    "Engine Time" -> "Eng Time"
+    "Prop Time" -> "Prop Time"
+    "Component" -> "Comp."
+    "Component Serial" -> "Serial"
+    "Reference #" -> "Ref #"
+    "Reference Numbers" -> "Ref #"
+    "Authority" -> "Auth."
+    "Squawks Addressed" -> "Squawks"
+    "Cert Type" -> "Cert"
+    "Cert #" -> "Cert #"
+    "Compliance Details" -> "Details"
+    "Task Details" -> "Details"
+    "Last Complied - Date" -> "Last Date"
+    "Last Complied - Meter" -> "Last Meter"
+    "Next Due - Date" -> "Next Date"
+    "Next Due - Meter" -> "Next Meter"
+    "Addressed By - Date" -> "Addr. Date"
+    else -> {
+      ENGINE_NUMBERED_TIME_REGEX.matchEntire(header)
+        ?.let { "Eng ${it.groupValues[1]} Time" }
+        ?: PROP_NUMBERED_TIME_REGEX.matchEntire(header)
+          ?.let { "Prop ${it.groupValues[1]} Time" }
+        ?: header
+    }
+  }
+
+internal fun pdfColumnWeight(header: String): Float =
+  when (header) {
+    "Work Description" -> 3.9f
+    "Description" -> 4.0f
+    "Task Details", "Compliance Details" -> 2.4f
+    "Attachments" -> 2.45f
+    "Title", "Schedule", "Notes" -> 1.8f
+    "Inspections" -> 1.55f
+    "Status" -> 1.5f
+    "Squawks Addressed" -> 1.35f
+    "Technician", "Mechanic", "Person" -> 1.25f
+    "Reference #", "Reference Numbers" -> 1.15f
+    "Component", "Component Serial", "Type",
+    "Action Date", "Last Complied - Date", "Next Due - Date", "One-Time" -> 1.1f
+
+    "Last Complied - Meter", "Next Due - Meter", "Authority", "Created" -> 1.0f
+    "Date", "Priority", "Cert #" -> 0.9f
+    "Airframe Time", "Engine Time", "Prop Time" -> 0.82f
+    "Cert Type" -> 0.75f
+    else -> when {
+      ENGINE_NUMBERED_TIME_REGEX.matches(header) ||
+        PROP_NUMBERED_TIME_REGEX.matches(header) -> 0.82f
+
+      header.contains("Description", ignoreCase = true) -> 3.9f
+      header.contains("Comment", ignoreCase = true) -> 3.2f
+      header.contains("Notes", ignoreCase = true) ||
+        header.contains("Details", ignoreCase = true) -> 2.4f
+
+      header.contains("Attachments", ignoreCase = true) -> 2.45f
+      header.contains("Completed", ignoreCase = true) -> 1.55f
+      header.contains("Addressed", ignoreCase = true) -> 1.35f
+      header.contains("Reference", ignoreCase = true) -> 1.15f
+      header.contains("Title", ignoreCase = true) -> 1.8f
+      header.contains("Date", ignoreCase = true) -> 1.1f
+      header.contains("Time", ignoreCase = true) ||
+        header.contains("Hours", ignoreCase = true) ||
+        header.contains("Odometer", ignoreCase = true) ||
+        header.contains("Distance", ignoreCase = true) ||
+        header.contains("Meter", ignoreCase = true) -> 0.95f
+
+      header.contains("Status", ignoreCase = true) ||
+        header.contains("Type", ignoreCase = true) -> 1.1f
+
+      header.contains("Cert", ignoreCase = true) -> 0.9f
+      else -> 1.3f
+    }
+  }
+
+/**
+ * Normalizes arbitrary Unicode text to characters representable by Type1 `/WinAnsiEncoding`
+ * (preserving `\n` for layout wrapping), transliterating common symbols and falling back to `?`.
+ */
+internal fun normalizeForPdf(text: String): String {
+  val out = StringBuilder(text.length)
+  var i = 0
+  while (i < text.length) {
+    val ch = text[i]
+    when {
+      ch == '\n' -> out.append('\n')
+      ch == '\t' || ch == '\u00A0' -> out.append(' ')
+      ch == '\r' || ch == '\u00AD' -> Unit
+      ch.code < 0x20 -> Unit
+      ch.isHighSurrogate() -> {
+        if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+          i += 1
+        }
+        out.append('?')
+      }
+
+      ch.isLowSurrogate() -> out.append('?')
+      else -> {
+        val transliterated = transliterateNonWinAnsi(ch)
+        if (transliterated != null) {
+          out.append(transliterated)
+        } else if (winAnsiByte(ch) != null) {
+          out.append(ch)
+        } else {
+          out.append('?')
+        }
+      }
+    }
+    i += 1
+  }
+  return out.toString()
+}
+
+/**
+ * Encodes a string into a 7-bit-ASCII PDF literal body using `/WinAnsiEncoding` octal escapes
+ * (`\NNN`) for bytes `0x80..0xFF` and standard PDF escapes for `\`, `(`, `)`.
+ */
+internal fun encodeWinAnsiPdfLiteral(value: String): String {
+  val normalized = normalizeForPdf(value)
+  val out = StringBuilder(normalized.length)
+  for (ch in normalized) {
+    when (ch) {
+      '\\' -> out.append("\\\\")
+      '(' -> out.append("\\(")
+      ')' -> out.append("\\)")
+      '\n' -> out.append(' ')
+      else -> {
+        val code = winAnsiByte(ch) ?: '?'.code
+        if (code in 0x20..0x7E) {
+          out.append(code.toChar())
+        } else {
+          out.append('\\')
+          out.append(code.toString(radix = 8).padStart(3, '0'))
+        }
+      }
+    }
+  }
+  return out.toString()
+}
+
+private fun transliterateNonWinAnsi(char: Char): String? =
+  when (char) {
+    '\u2192' -> "->"
+    '\u2190' -> "<-"
+    '\u2194' -> "<->"
+    '\u2265' -> ">="
+    '\u2264' -> "<="
+    '\u2260' -> "!="
+    '\u2248' -> "~="
+    '\u2212', '\u2011' -> "-"
+    '\u2713', '\u2714' -> "OK"
+    '\u2715', '\u2716', '\u2717' -> "x"
+    else -> null
+  }
+
+private fun winAnsiByte(char: Char): Int? =
+  when (char.code) {
+    in 0x20..0x7E -> char.code
+    in 0xA0..0xFF -> char.code
+    0x20AC -> 0x80 // €
+    0x201A -> 0x82 // ‚
+    0x0192 -> 0x83 // ƒ
+    0x201E -> 0x84 // „
+    0x2026 -> 0x85 // …
+    0x2020 -> 0x86 // †
+    0x2021 -> 0x87 // ‡
+    0x02C6 -> 0x88 // ˆ
+    0x2030 -> 0x89 // ‰
+    0x0160 -> 0x8A // Š
+    0x2039 -> 0x8B // ‹
+    0x0152 -> 0x8C // Œ
+    0x017D -> 0x8E // Ž
+    0x2018 -> 0x91 // ‘
+    0x2019 -> 0x92 // ’
+    0x201C -> 0x93 // “
+    0x201D -> 0x94 // ”
+    0x2022 -> 0x95 // •
+    0x2013 -> 0x96 // –
+    0x2014 -> 0x97 // —
+    0x02DC -> 0x98 // ˜
+    0x2122 -> 0x99 // ™
+    0x0161 -> 0x9A // š
+    0x203A -> 0x9B // ›
+    0x0153 -> 0x9C // œ
+    0x017E -> 0x9E // ž
+    0x0178 -> 0x9F // Ÿ
+    else -> null
+  }
 
 private enum class PdfFont(val resourceName: String) {
   REGULAR("F1"),
@@ -801,7 +844,7 @@ private const val SECTION_GAP = 12f
 private const val CARD_GAP = 8f
 private const val ROW_GAP = 1f
 
-private data class PdfTableProfile(
+internal data class PdfTableProfile(
   val headerLabels: List<String>,
   val columnWidths: List<Float>,
   val headerFontSize: Float,
