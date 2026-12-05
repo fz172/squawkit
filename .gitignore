@@ -44,3 +44,6 @@ kotlin-js-store/*
 
 # One-off pre-migration snapshots of production documents. Real user data — never committed.
 .migration-backups/
+
+# Large local marketing / ad creative exports (videos, images)
+/docs/marketing/
