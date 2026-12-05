@@ -11,7 +11,6 @@ plugins {
   // Firebase
   id("com.google.gms.google-services") version "4.5.0" apply false
   alias(libs.plugins.firebase.crashlytics) apply false
-  id("com.google.protobuf") version "0.10.0" apply false
 }
 
 // Align the core Compose Multiplatform runtime artifacts with the Compose plugin version.
