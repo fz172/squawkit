@@ -157,7 +157,6 @@ class PdfExportWriterTest {
       "Cert #",
       "Attachments",
     ).inOrder()
-    // 10 columns (no Squawks Addressed): Technician, Cert, Cert #, Attachments must stay aligned.
     assertThat(headers["03 Prop"]).containsExactly(
       "Date",
       "Prop Time",
@@ -165,6 +164,7 @@ class PdfExportWriterTest {
       "Work Description",
       "Inspections",
       "Ref #",
+      "Squawks",
       "Technician",
       "Cert",
       "Cert #",
