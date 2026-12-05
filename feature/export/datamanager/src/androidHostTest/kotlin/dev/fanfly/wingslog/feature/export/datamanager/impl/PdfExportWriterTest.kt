@@ -1,0 +1,514 @@
+package dev.fanfly.wingslog.feature.export.datamanager.impl
+
+import com.google.common.truth.Truth.assertThat
+import dev.fanfly.wingslog.core.template.ThingInflater
+import dev.fanfly.wingslog.core.template.canonical.AirplaneTemplate
+import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
+import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
+import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
+import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
+import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Component
+import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.Spec
+import dev.fanfly.wingslog.thing.Thing
+import dev.fanfly.wingslog.thing.ThingTemplate
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import org.junit.Test
+
+class PdfExportWriterTest {
+
+  private val writer = PdfExportWriter()
+
+  @Test
+  fun buildPdfTableProfile_mapsDynamicColumnSubsetsByHeaderName() {
+    val propHeader = listOf(
+      "Date",
+      "Prop Time",
+      "Airframe Time",
+      "Work Description",
+      "Inspections",
+      "Reference Numbers",
+      "Technician",
+      "Cert Type",
+      "Cert #",
+      "Attachments",
+    )
+    val propProfile = buildPdfTableProfile(propHeader)
+    assertThat(propProfile.headerLabels).containsExactly(
+      "Date",
+      "Prop Time",
+      "AF Time",
+      "Work Description",
+      "Inspections",
+      "Ref #",
+      "Technician",
+      "Cert",
+      "Cert #",
+      "Attachments",
+    ).inOrder()
+    assertThat(propProfile.columnWidths).hasSize(propHeader.size)
+
+    val multiEngineAirframeHeader = listOf(
+      "Date",
+      "Airframe Time",
+      "Engine 1 Time",
+      "Engine 2 Time",
+      "Work Description",
+      "Inspections",
+      "Reference Numbers",
+      "Squawks Addressed",
+      "Technician",
+      "Cert Type",
+      "Cert #",
+      "Attachments",
+    )
+    val multiEngineProfile = buildPdfTableProfile(multiEngineAirframeHeader)
+    assertThat(multiEngineProfile.headerLabels).containsExactly(
+      "Date",
+      "AF Time",
+      "Eng 1 Time",
+      "Eng 2 Time",
+      "Work Description",
+      "Inspections",
+      "Ref #",
+      "Squawks",
+      "Technician",
+      "Cert",
+      "Cert #",
+      "Attachments",
+    ).inOrder()
+    assertThat(multiEngineProfile.columnWidths).hasSize(
+      multiEngineAirframeHeader.size
+    )
+  }
+
+  @Test
+  fun airplanePdf_rendersExactTableHeadersAcrossAllFiveSections() = runTest {
+    val plane = Thing(
+      id = "plane-1",
+      spec = listOf(
+        Spec(key = "tail_number", value_ = "N12345"),
+        Spec(key = "make", value_ = "Cessna"),
+        Spec(key = "model", value_ = "172"),
+      ),
+      components = listOf(
+        Component(
+          slot_key = "airframe",
+          make = "Cessna",
+          model = "172",
+          serial = "AF-1",
+          children = listOf(
+            Component(
+              slot_key = "engine",
+              make = "Lycoming",
+              model = "O-360",
+              serial = "ENG-1",
+              children = listOf(
+                Component(
+                  slot_key = "propeller",
+                  children = listOf(
+                    Component(
+                      slot_key = "hub",
+                      make = "McCauley",
+                      model = "2A34C",
+                      serial = "HUB-1"
+                    ),
+                    Component(slot_key = "blade", serial = "BLD-1"),
+                    Component(slot_key = "blade", serial = "BLD-2"),
+                  ),
+                )
+              ),
+            )
+          ),
+        )
+      ),
+    )
+
+    val pdfText = buildPdfText(plane, AirplaneTemplate.TEMPLATE)
+    val headers = extractAllSectionHeaders(pdfText)
+
+    assertThat(headers["01 Airframe"]).containsExactly(
+      "Date",
+      "AF Time",
+      "Eng Time",
+      "Work Description",
+      "Inspections",
+      "Ref #",
+      "Squawks",
+      "Technician",
+      "Cert",
+      "Cert #",
+      "Attachments",
+    ).inOrder()
+    assertThat(headers["02 Engine"]).containsExactly(
+      "Date",
+      "Eng Time",
+      "AF Time",
+      "Work Description",
+      "Inspections",
+      "Ref #",
+      "Squawks",
+      "Technician",
+      "Cert",
+      "Cert #",
+      "Attachments",
+    ).inOrder()
+    // 10 columns (no Squawks Addressed): Technician, Cert, Cert #, Attachments must stay aligned.
+    assertThat(headers["03 Prop"]).containsExactly(
+      "Date",
+      "Prop Time",
+      "AF Time",
+      "Work Description",
+      "Inspections",
+      "Ref #",
+      "Technician",
+      "Cert",
+      "Cert #",
+      "Attachments",
+    ).inOrder()
+    assertThat(headers["10 Tasks"]).containsExactly(
+      "Title",
+      "Comp.",
+      "Type",
+      "Ref #",
+      "Auth.",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+      "Details",
+    ).inOrder()
+    // 6 columns: no stale Comp. or Serial columns.
+    assertThat(headers["11 Squawks"]).containsExactly(
+      "Created",
+      "Title",
+      "Description",
+      "Priority",
+      "Status",
+      "Action Date",
+    ).inOrder()
+  }
+
+  @Test
+  fun genericTemplates_renderExactAlignedPdfTableHeaders() = runTest {
+    val carHeaders = extractAllSectionHeaders(
+      buildPdfText(
+        Thing(id = "car-1", name = "Civic"),
+        CanonicalTemplates.AUTOMOTIVE
+      )
+    )
+    assertThat(carHeaders["01 Service Records"]).containsExactly(
+      "Date",
+      "Odometer (mi)",
+      "Work Description",
+      "Services Completed",
+      "Ref #",
+      "Issues Addressed",
+      "Mechanic",
+      "Attachments",
+    ).inOrder()
+    assertThat(carHeaders["10 Services"]).containsExactly(
+      "Title",
+      "Type",
+      "Ref #",
+      "Auth.",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+      "Details",
+    ).inOrder()
+    assertThat(carHeaders["11 Issues"]).containsExactly(
+      "Created",
+      "Title",
+      "Description",
+      "Priority",
+      "Status",
+      "Action Date",
+    ).inOrder()
+
+    val boatHeaders = extractAllSectionHeaders(
+      buildPdfText(
+        Thing(id = "boat-1", name = "Cruiser"),
+        CanonicalTemplates.BOAT
+      )
+    )
+    assertThat(boatHeaders["01 Service Records"]).containsExactly(
+      "Date",
+      "Engine Hours (hrs)",
+      "Work Description",
+      "Services Completed",
+      "Issues Addressed",
+      "Mechanic",
+      "Attachments",
+    ).inOrder()
+    assertThat(boatHeaders["10 Services"]).hasSize(12)
+    assertThat(boatHeaders["11 Issues"]).hasSize(6)
+
+    val bikeHeaders = extractAllSectionHeaders(
+      buildPdfText(
+        Thing(id = "bike-1", name = "Gravel"),
+        CanonicalTemplates.BIKE
+      )
+    )
+    assertThat(bikeHeaders["01 Service Records"]).containsExactly(
+      "Date",
+      "Distance (mi)",
+      "Ride Hours (hrs)",
+      "Work Description",
+      "Services Completed",
+      "Issues Addressed",
+      "Person",
+      "Attachments",
+    ).inOrder()
+    assertThat(bikeHeaders["10 Services"]).hasSize(12)
+    assertThat(bikeHeaders["11 Issues"]).hasSize(6)
+
+    val homeHeaders = extractAllSectionHeaders(
+      buildPdfText(
+        Thing(id = "home-1", name = "Lake House"),
+        CanonicalTemplates.HOME
+      )
+    )
+    assertThat(homeHeaders["01 Work Logs"]).containsExactly(
+      "Date",
+      "Work Description",
+      "Maintenance Tasks Completed",
+      "Attention Items Addressed",
+      "Person",
+      "Attachments",
+    ).inOrder()
+    assertThat(homeHeaders["10 Maintenance Tasks"]).containsExactly(
+      "Title",
+      "Type",
+      "Ref #",
+      "Auth.",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+      "Details",
+    ).inOrder()
+    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Comp.")
+    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Last Hrs")
+    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Next Hrs")
+
+    val customHeaders = extractAllSectionHeaders(
+      buildPdfText(
+        Thing(id = "custom-1", name = "Espresso"),
+        CanonicalTemplates.CUSTOM
+      )
+    )
+    assertThat(customHeaders["01 Logs"]).containsExactly(
+      "Date",
+      "Work Description",
+      "Tasks Completed",
+      "Issues Addressed",
+      "Person",
+      "Attachments",
+    ).inOrder()
+    assertThat(customHeaders["10 Tasks"]).containsExactly(
+      "Title",
+      "Type",
+      "Ref #",
+      "Auth.",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+      "Details",
+    ).inOrder()
+  }
+
+  @Test
+  fun pdfWriter_encodesWinAnsiAndTransliteratesUnsupportedUnicodeCleanly() =
+    runTest {
+      val plane = Thing(
+        id = "plane-unicode",
+        spec = listOf(
+          Spec(key = "tail_number", value_ = "N98765"),
+          Spec(key = "make", value_ = "Cessna"),
+          Spec(key = "model", value_ = "182"),
+        ),
+        components = listOf(
+          Component(
+            slot_key = "airframe",
+            children = listOf(
+              Component(
+                slot_key = "engine",
+                children = listOf(
+                  Component(
+                    slot_key = "propeller",
+                    children = listOf(
+                      Component(
+                        slot_key = "hub",
+                        make = "Hartzell",
+                        serial = "HUB-9"
+                      ),
+                      Component(
+                        slot_key = "blade",
+                        make = "Hartzell",
+                        serial = "BLD-9"
+                      ),
+                    ),
+                  )
+                ),
+              )
+            ),
+          )
+        ),
+      )
+
+      val bytes = writer.write(
+        ThingPdfDocument(
+          title = "Café Muñoz — 72°F – 100€ “OK”",
+          subtitle = "Oil → Filter ≥ 50 ✓ 👍 中文",
+          summarySections = emptyList(),
+          tableSections = emptyList(),
+        )
+      )
+
+      // Strictly 7-bit ASCII bytes throughout the PDF output.
+      assertThat(bytes.all { it.toInt() in 0..0x7F }).isTrue()
+      val pdf = bytes.decodeToString()
+      assertThat(pdf).startsWith("%PDF-1.4")
+      assertThat(pdf).contains("/BaseFont /Helvetica /Encoding /WinAnsiEncoding")
+      assertThat(pdf).contains("/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding")
+      assertThat(pdf).contains(
+        "(Caf\\351 Mu\\361oz \\227 72\\260F \\226 100\\200 \\223OK\\224)"
+      )
+      assertThat(pdf).contains("(Oil -> Filter >= 50 OK ? ??)")
+
+      // Also verify the real " · " blade separator in Airplane export PDF uses \267, not raw UTF-8.
+      val planePdfBytes = buildPdfBytes(plane, AirplaneTemplate.TEMPLATE)
+      assertThat(planePdfBytes.all { it.toInt() in 0..0x7F }).isTrue()
+      val planePdf = planePdfBytes.decodeToString()
+      assertThat(planePdf).contains("Hartzell \\267 BLD-9")
+      assertThat(planePdf).doesNotContain("Hartzell · BLD-9")
+    }
+
+  private suspend fun buildPdfText(
+    thing: Thing,
+    template: ThingTemplate,
+    logs: List<MaintenanceLog> = emptyList(),
+  ): String = buildPdfBytes(thing, template, logs).decodeToString()
+
+  private suspend fun buildPdfBytes(
+    thing: Thing,
+    template: ThingTemplate,
+    logs: List<MaintenanceLog> = emptyList(),
+  ): ByteArray {
+    val bundle = ThingBundle(
+      thing = ThingInflater.inflate(thing, template),
+      logs = logs,
+      tasks = emptyList(),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = emptyList(),
+      tasksById = emptyMap(),
+      squawksById = emptyMap(),
+      techniciansById = emptyMap(),
+    )
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.PDF),
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    )
+    return requireNotNull(entries.firstOrNull { it.path.endsWith(".pdf") }?.bytes)
+  }
+
+  private fun extractAllSectionHeaders(pdfText: String): Map<String, List<String>> {
+    val streams =
+      Regex("""stream\n(.*?)\nendstream""", RegexOption.DOT_MATCHES_ALL)
+        .findAll(pdfText)
+        .map { it.groupValues[1] }
+        .toList()
+
+    val result = linkedMapOf<String, List<String>>()
+    val sectionTitleRegex =
+      Regex("""BT [^/]+/F2 13(?:\.0)? Tf 1 0 0 1 28 ([0-9.]+) Tm \((.*?)\) Tj ET""")
+    val headerFillRegex =
+      Regex("""q 0\.91 0\.95 1 rg 28 ([0-9.]+) 736 ([0-9.]+) re f Q""")
+    val textDrawRegex =
+      Regex("""BT [^/]+/F[12] [0-9.]+ Tf 1 0 0 1 ([0-9.]+) ([0-9.]+) Tm \((.*?)\) Tj ET""")
+
+    for (stream in streams) {
+      val lines = stream.lines()
+      var i = 0
+      while (i < lines.size) {
+        val titleMatch = sectionTitleRegex.matchEntire(lines[i])
+        if (titleMatch != null) {
+          val sectionTitle = unescapePdfLiteral(titleMatch.groupValues[2])
+          if (!sectionTitle.endsWith("(cont.)") && i + 1 < lines.size) {
+            val fillMatch = headerFillRegex.matchEntire(lines[i + 1])
+            if (fillMatch != null) {
+              val rectY = fillMatch.groupValues[1].toFloat()
+              val rectHeight = fillMatch.groupValues[2].toFloat()
+              val byColumnX = linkedMapOf<Float, MutableList<String>>()
+              var j = i + 2
+              while (j < lines.size) {
+                val drawMatch = textDrawRegex.matchEntire(lines[j])
+                if (drawMatch != null) {
+                  val x = drawMatch.groupValues[1].toFloat()
+                  val y = drawMatch.groupValues[2].toFloat()
+                  if (y < rectY) break
+                  if (y <= rectY + rectHeight) {
+                    byColumnX.getOrPut(x) { mutableListOf() }
+                      .add(unescapePdfLiteral(drawMatch.groupValues[3]))
+                  }
+                }
+                j += 1
+              }
+              result[sectionTitle] = byColumnX.entries
+                .sortedBy { it.key }
+                .map { (_, parts) -> joinWrappedHeaderLines(parts) }
+            }
+          }
+        }
+        i += 1
+      }
+    }
+    return result
+  }
+
+  private fun joinWrappedHeaderLines(parts: List<String>): String =
+    parts.fold("") { acc, part ->
+      when {
+        acc.isEmpty() -> part
+        acc.endsWith("-") -> acc + part
+        else -> "$acc $part"
+      }
+    }
+
+  private fun unescapePdfLiteral(literal: String): String =
+    literal
+      .replace("\\(", "(")
+      .replace("\\)", ")")
+      .replace("\\\\", "\\")
+}
