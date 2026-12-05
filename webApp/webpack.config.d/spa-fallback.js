@@ -11,7 +11,7 @@
 // /aircraft.html and so on ahead of the ** fallback, and without the same rule here the dev server
 // would serve the app host — and its sign-in card — at localhost:8080/car. Keep this list in step
 // with the rewrites in firebase.json.
-const verticalPages = ["aircraft", "car", "boat", "bike", "home"];
+const verticalPages = ["aircraft", "car", "boat", "bike", "home", "everything"];
 
 if (config.devServer) {
     config.devServer.historyApiFallback = {

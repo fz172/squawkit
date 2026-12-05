@@ -26,6 +26,7 @@
     <link href="favicon.ico" rel="icon" sizes="32x32">
     <link href="favicon-192.png" rel="icon" sizes="192x192" type="image/png">
     <link href="apple-touch-icon.png" rel="apple-touch-icon">
+    <link rel="preload" as="image" href="images/hero-aircraft.webp" type="image/webp" fetchpriority="high">
 
     <meta content="#FFFFFF" media="(prefers-color-scheme: light)" name="theme-color">
     <meta content="#131316" media="(prefers-color-scheme: dark)" name="theme-color">
@@ -258,6 +259,10 @@
 
     <!-- ---------------------------------------------------------- hero -->
     <section class="hero-simple">
+        <div class="hero-art" data-parallax="0.22" aria-hidden="true">
+            <img src="images/hero-aircraft.webp" alt="" width="1536" height="864" decoding="async" fetchpriority="high">
+        </div>
+        <div class="hero-art-scrim" aria-hidden="true"></div>
         <div class="wrap">
             <h1>Squawks, hours and inspections.<br><span class="accent">One aircraft maintenance log.</span></h1>
             <p class="hero-sub">
@@ -578,6 +583,7 @@
                 <a href="/boat">Boats</a>
                 <a href="/bike">Bikes</a>
                 <a href="/home">Homes</a>
+                <a href="/everything">Everything else</a>
             </nav>
             <nav class="footer-links" aria-label="Footer">
                 <a href="/login">Log in</a>

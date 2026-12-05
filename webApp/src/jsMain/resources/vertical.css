@@ -10,12 +10,13 @@
  * divergent stylesheets are not. */
 
 /* ---------------------------------------------------------------- breadcrumb */
-/* Sits on the header's underside and above the navy hero, so it takes the deep navy rather than
-   the surface: a light strip between the two reads as a seam. Visible text, because the
+/* Sits on the header's underside and above the claymation sky hero, so it uses a soft sky tint
+   that flows directly into the hero backdrop without a dark seam. Visible text, because the
    BreadcrumbList JSON-LD on each page marks up exactly what a visitor can see. */
 .crumbs {
-  background: var(--navy-deep);
-  color: var(--on-navy-muted);
+  background: #DFF1FF;
+  color: #3B5270;
+  border-bottom: 1px solid rgba(0, 24, 73, 0.08);
   font-size: 13px;
 }
 
@@ -26,32 +27,156 @@
   padding-block: 9px;
 }
 
-.crumbs a { color: var(--on-navy-accent); }
+.crumbs a { color: #1A5FAE; font-weight: 500; }
 
-.crumbs [aria-current] { color: var(--on-navy); }
+.crumbs [aria-current] { color: #001849; font-weight: 600; }
 
-.crumbs .sep { opacity: 0.5; }
+.crumbs .sep { opacity: 0.45; }
 
 /* ---------------------------------------------------------------- hero */
-/* The promo page's hero is two columns because it carries the product preview. These pages lead
-   with words instead — the vertical's own vocabulary is the thing worth showing. */
+/* Full-bleed handcrafted claymation diorama matching the homepage's tactile world. Copy stays
+   left-aligned over open pastel sky with a subtle veil; the miniature diorama sits unobstructed
+   on the right on desktop and below the copy on mobile. */
 .hero-simple {
-  background: var(--navy);
-  color: var(--on-navy);
-  padding-block: 64px 68px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: clamp(460px, 56vh, 580px);
+  background: #CBEBFF;
+  color: #001849;
+  padding-block: 64px 72px;
+  overflow: clip;
+  isolation: isolate;
+}
+
+.hero-simple > .wrap {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
+.hero-art {
+  position: absolute;
+  inset: -10% 0 -14% 0;
+  z-index: -2;
+  pointer-events: none;
+  transform: translate3d(0, var(--py, 0px), 0);
+  will-change: transform;
+}
+
+.hero-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 74% 62%;
+}
+
+/* Gentle pastel-sky legibility veil on the left; fades to completely clear over the miniature. */
+.hero-art-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    95deg,
+    rgba(208, 237, 255, 0.90) 0%,
+    rgba(218, 241, 255, 0.78) 38%,
+    rgba(218, 241, 255, 0.22) 58%,
+    rgba(218, 241, 255, 0) 74%
+  );
 }
 
 .hero-simple h1 {
   font-size: clamp(30px, 4.4vw, 46px);
   line-height: 1.08;
   letter-spacing: -0.02em;
-  max-width: 22ch;
+  max-width: 18ch;
+  color: #001849;
   text-wrap: balance;
 }
 
-.hero-simple h1 .accent { color: var(--on-navy-accent); }
+.hero-simple h1 .accent { color: #1A5FAE; }
 
-.hero-simple .hero-sub { max-width: 62ch; }
+.hero-simple .hero-sub {
+  max-width: 50ch;
+  color: #1E3250;
+  font-weight: 500;
+}
+
+.hero-simple .chips {
+  max-width: 52ch;
+}
+
+.hero-simple .chips li {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(0, 24, 73, 0.12);
+  color: #0E2342;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 2px 8px rgba(0, 24, 73, 0.06);
+}
+
+.hero-simple .btn-light {
+  background: #04122B;
+  color: #FFFFFF;
+  border-radius: 999px;
+  height: 48px;
+  padding-inline: 24px;
+  box-shadow: 0 10px 24px rgba(0, 24, 73, 0.22);
+}
+
+.hero-simple .btn-light:hover {
+  background: #0D234A;
+  color: #FFFFFF;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(0, 24, 73, 0.28);
+}
+
+.hero-simple .btn-outline-light {
+  background: rgba(255, 255, 255, 0.80);
+  border: 1px solid rgba(0, 24, 73, 0.16);
+  color: #001849;
+  border-radius: 999px;
+  height: 48px;
+  padding-inline: 22px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.hero-simple .btn-outline-light:hover {
+  background: #FFFFFF;
+  border-color: rgba(0, 24, 73, 0.28);
+  color: #001849;
+  transform: translateY(-1px);
+}
+
+@media (max-width: 820px) {
+  .hero-simple {
+    align-items: flex-start;
+    min-height: 0;
+    padding-block: 40px clamp(230px, 56vw, 310px);
+  }
+  .hero-art {
+    inset: -6% 0 -8% 0;
+  }
+  .hero-art img {
+    object-position: 78% 100%;
+  }
+  .hero-art-scrim {
+    background: linear-gradient(
+      to bottom,
+      rgba(208, 237, 255, 0.92) 0%,
+      rgba(218, 241, 255, 0.82) 48%,
+      rgba(218, 241, 255, 0.16) 68%,
+      rgba(218, 241, 255, 0) 80%
+    );
+  }
+  .hero-simple h1,
+  .hero-simple .hero-sub,
+  .hero-simple .chips {
+    max-width: none;
+  }
+}
 
 /* ---------------------------------------------------------------- story */
 .story {

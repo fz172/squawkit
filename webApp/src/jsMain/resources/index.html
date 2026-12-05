@@ -4,31 +4,33 @@
     <meta charset="UTF-8">
     <meta content="width=device-width, initial-scale=1.0" name="viewport">
 
-    <!-- The SquawkIt promotional page. Hand-written static HTML on purpose: the app itself renders
-         to a WebGL canvas, which no crawler can read, so this page is where the marketing content
-         actually lives as text. The Compose bundle is served from app.html; everything except the
-         static pages rewrites there (firebase.json). Nothing on this page loads Kotlin. -->
+    <!-- The SquawkIt promotional homepage. Hand-written static HTML on purpose: the app itself
+         renders to a WebGL canvas, which no crawler can read, so this page is where the marketing
+         content actually lives as text. The Compose bundle is served from app.html; everything
+         except the static pages rewrites there (firebase.json). Nothing on this page loads Kotlin. -->
 
     <!-- ============ PRIMARY SEO ============ -->
-    <title>SquawkIt — One maintenance app for everything you own</title>
-    <meta content="Track inspections, recurring tasks, issues and meter readings for your aircraft, car, boat, bike or home. Works offline, syncs everywhere. Free to start."
+    <title>SquawkIt — Maintain everything. Forget nothing.</title>
+    <meta content="Track your car, home, boat, bike, aircraft, or anything else — with AI-suggested tasks, customizable deadlines, per-item sharing, and one-click export."
           name="description">
     <link href="https://squawkit.fanfly.dev/" rel="canonical">
     <meta content="index, follow, max-image-preview:large" name="robots">
     <meta content="SquawkIt" name="author">
 
-    <!-- ============ ICONS ============ -->
+    <!-- ============ ICONS & PRELOADS ============ -->
     <link href="favicon.ico" rel="icon" sizes="32x32">
     <link href="favicon-192.png" rel="icon" sizes="192x192" type="image/png">
     <link href="apple-touch-icon.png" rel="apple-touch-icon">
+    <link rel="preload" as="image" href="images/hero-claymation.webp" type="image/webp" fetchpriority="high">
+    <link rel="preload" as="font" href="fonts/space_grotesk_bold.woff2" type="font/woff2" crossorigin>
 
-    <meta content="#FFFFFF" media="(prefers-color-scheme: light)" name="theme-color">
-    <meta content="#131316" media="(prefers-color-scheme: dark)" name="theme-color">
+    <meta content="#CBEBFF" media="(prefers-color-scheme: light)" name="theme-color">
+    <meta content="#070B12" media="(prefers-color-scheme: dark)" name="theme-color">
 
     <!-- ============ OPEN GRAPH ============ -->
-    <meta content="SquawkIt — Maintenance Records for Your Aircraft, Car, Boat, Bike &amp; Home"
+    <meta content="SquawkIt — Maintenance Records for Your Car, Home, Boat, Bike &amp; Aircraft"
           property="og:title">
-    <meta content="Track inspections, recurring tasks, issues, and meter readings for everything you own — aircraft, cars, boats, bikes, and homes. Works offline, syncs everywhere."
+    <meta content="Track your car, home, boat, bike, aircraft, or anything else — with AI-suggested tasks, customizable deadlines, sharing, and full ZIP export."
           property="og:description">
     <meta content="website" property="og:type">
     <meta content="https://squawkit.fanfly.dev/" property="og:url">
@@ -41,17 +43,14 @@
 
     <!-- ============ TWITTER CARD ============ -->
     <meta content="summary_large_image" name="twitter:card">
-    <meta content="SquawkIt — Maintenance Records for Your Aircraft, Car, Boat, Bike &amp; Home"
+    <meta content="SquawkIt — Maintenance Records for Your Car, Home, Boat, Bike &amp; Aircraft"
           name="twitter:title">
-    <meta content="Track inspections, recurring tasks, issues, and meter readings for everything you own — aircraft, cars, boats, bikes, and homes. Works offline, syncs everywhere."
+    <meta content="Track your car, home, boat, bike, aircraft, or anything else — with AI-suggested tasks, customizable deadlines, sharing, and full ZIP export."
           name="twitter:description">
     <meta content="https://squawkit.fanfly.dev/og-image.png" name="twitter:image">
     <meta content="SquawkIt — maintenance records for everything you own" name="twitter:image:alt">
 
-    <!-- ============ STRUCTURED DATA ============
-         Every claim below is rendered on this page as text: marking up content a visitor cannot
-         see is against Google's structured data guidelines. There is no FAQPage block because
-         this page has no FAQ section — the five vertical pages carry their own. -->
+    <!-- ============ STRUCTURED DATA ============ -->
     <script type="application/ld+json">
         {
             "@context": "https://schema.org",
@@ -71,7 +70,7 @@
             "@type": "SoftwareApplication",
             "@id": "https://squawkit.fanfly.dev/#app",
             "name": "SquawkIt",
-            "description": "Maintenance records for everything you own. Track inspections, recurring tasks, issues, and meter readings for your aircraft, car, boat, bike, or home.",
+            "description": "Maintenance records for everything you own. Track your car, home, boat, bike, aircraft, or anything else with AI-suggested tasks, customizable deadlines, per-item sharing, and ZIP export.",
             "url": "https://squawkit.fanfly.dev/",
             "applicationCategory": "UtilitiesApplication",
             "operatingSystem": "Web, iOS, Android",
@@ -103,561 +102,410 @@
         }
     </script>
 
-    <link href="promo.css" rel="stylesheet">
+    <link href="home.css" rel="stylesheet">
 
     <!-- ============ ANALYTICS ============
-         Analytics is initialised inside the Kotlin bundle (main.kt), which this page never loads,
-         so without a snippet of its own the promo half of the site is invisible to GA4 (design
-         §6.3).
-
          Same measurement id as main.kt, deliberately: one stream and one first-party cookie, so a
-         visit that starts here and signs in at /login stays a single session rather than two
-         unrelated ones. Keep the two in step. app.html must not repeat this snippet — the bundle
-         loads gtag.js there itself, and a second copy would double-count every event.
-
-         This fires before promo.js, so a returning visitor redirected to /login is counted as
-         having landed here first. Known and accepted. -->
+         visit that starts here and signs in at /login stays a single session. -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-VPNQ92VG8F"></script>
     <script>
         window.dataLayer = window.dataLayer || [];
-
-        function gtag() {
-            window.dataLayer.push(arguments);
-        }
-
+        function gtag() { window.dataLayer.push(arguments); }
         gtag('js', new Date());
         gtag('config', 'G-VPNQ92VG8F');
-
-        // Name this surface distinctly so landing traffic and sign-in starts stop being one
-        // number: the app logs `login` for the card at /login (TrackRootScreenViews), this page
-        // logs `web_promo`.
         gtag('event', 'screen_view', {screen_name: 'web_promo'});
     </script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<!-- Icon sprite. Inline rather than an icon font: one fewer request, no third-party origin, and
-     nothing to block first paint. Stroked 24x24, currentColor. -->
+<!-- Inline icon sprite: zero extra requests, crisp strokes in currentColor. -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
-    <defs>
-        <g id="i" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-           stroke-linejoin="round"></g>
-    </defs>
-    <symbol id="ic-plane" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.2 9 4 6.4l-1.4 1.4 4.5 3.4-2.3 2.6-2.2-.5-.9.9 2.3 1.6 1.6 2.3.9-.9-.5-2.2 2.6-2.3 3.4 4.5 1.4-1.4L13 13.8l3.9-3.9c1-1 2.6-2.6 3.6-3.6a1.9 1.9 0 0 0-2.7-2.7c-1 1-2.6 2.6-3.6 3.6Z"/>
-    </symbol>
-    <symbol id="ic-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
+    <symbol id="ic-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <path d="M5 17h14M4 17v-4.2a2 2 0 0 1 .2-.9l1.9-3.7A2 2 0 0 1 7.9 7h8.2a2 2 0 0 1 1.8 1.2l1.9 3.7c.1.3.2.6.2.9V17"/>
         <path d="M4.5 12h15"/>
         <circle cx="7.5" cy="17" r="1.8"/>
         <circle cx="16.5" cy="17" r="1.8"/>
     </symbol>
-    <symbol id="ic-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
+    <symbol id="ic-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1Z"/>
     </symbol>
-    <symbol id="ic-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M20 8.5v7.3a1 1 0 0 1-.5.9l-7 3.9a1 1 0 0 1-1 0l-7-3.9a1 1 0 0 1-.5-.9V8.5"/>
-        <path d="m3.6 7.7 7.9-4.4a1 1 0 0 1 1 0l7.9 4.4-8.4 4.7Z"/>
-        <path d="M12 12.4V20"/>
-    </symbol>
-    <symbol id="ic-repeat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 9a8 8 0 0 1 13.7-5.6L20 5.7"/>
-        <path d="M20 3.5v3h-3"/>
-        <path d="M20 15a8 8 0 0 1-13.7 5.6L4 18.3"/>
-        <path d="M4 20.5v-3h3"/>
-    </symbol>
-    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.9 3.8 2.9 18a1.2 1.2 0 0 0 1.1 1.9h16a1.2 1.2 0 0 0 1.1-1.9l-8-14.2a1.2 1.2 0 0 0-2.1 0Z"/>
-        <path d="M12 9.5v4"/>
-        <path d="M12 16.8h.01"/>
-    </symbol>
-    <symbol id="ic-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M18 8.8a6 6 0 1 0-12 0c0 5.2-1.8 6.7-1.8 6.7h15.6S18 14 18 8.8Z"/>
-        <path d="M13.7 19a2 2 0 0 1-3.4 0"/>
-    </symbol>
-    <symbol id="ic-group" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M15.5 20v-1.8a3.5 3.5 0 0 0-3.5-3.5H6.5A3.5 3.5 0 0 0 3 18.2V20"/>
-        <circle cx="9.2" cy="7.5" r="3.5"/>
-        <path d="M21 20v-1.8a3.5 3.5 0 0 0-2.6-3.4"/>
-        <path d="M15.8 4.2a3.5 3.5 0 0 1 0 6.6"/>
-    </symbol>
-    <symbol id="ic-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M20 15.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3.5"/>
-        <path d="M7.8 11 12 15.2 16.2 11"/>
-        <path d="M12 4v11"/>
-    </symbol>
-    <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="8.5"/>
-        <path d="m8.4 12.2 2.5 2.5 4.7-4.9"/>
-    </symbol>
-    <symbol id="ic-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="8.5"/>
-        <path d="M12 7.4V12l3 1.8"/>
-    </symbol>
-    <symbol id="ic-photos" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <rect x="7" y="3.5" width="13.5" height="13.5" rx="2"/>
-        <path d="M17 20.5H5.5a2 2 0 0 1-2-2V7"/>
-        <path d="m9 13.2 2.6-2.6 3 3 2-2 3.4 3.4"/>
-    </symbol>
-    <symbol id="ic-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M4 7h16M4 12h16M4 17h16"/>
-    </symbol>
-    <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M12 5v14M5 12h14"/>
-    </symbol>
-    <symbol id="ic-bike" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="5.6" cy="17.2" r="3.4"/>
-        <circle cx="18.4" cy="17.2" r="3.4"/>
-        <path d="M5.6 17.2 10.2 8.8h4.4l3.8 8.4"/>
-        <path d="M8.6 8.8h4.2"/>
-        <path d="M12 17.2 14.6 8.8"/>
-    </symbol>
-    <symbol id="ic-boat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
+    <symbol id="ic-boat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3.4 16.4h17.2l-2.3 3.3a2 2 0 0 1-1.6.8H7.3a2 2 0 0 1-1.6-.8Z"/>
         <path d="M12 3.2v13.2"/>
         <path d="M12 5.4 18.2 13.4H12"/>
     </symbol>
-    <symbol id="ic-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="m9.5 6 6 6-6 6"/>
+    <symbol id="ic-bike" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="5.6" cy="17.2" r="3.4"/>
+        <circle cx="18.4" cy="17.2" r="3.4"/>
+        <path d="M5.6 17.2 10.2 8.8h4.4l3.8 8.4"/>
+        <path d="M12 17.2 14.6 8.8"/>
     </symbol>
-    <symbol id="ic-user-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M15.5 20v-1.8a3.5 3.5 0 0 0-3.5-3.5H6.5A3.5 3.5 0 0 0 3 18.2V20"/>
-        <circle cx="9.2" cy="7.5" r="3.5"/>
-        <path d="M18.5 8v6M15.5 11h6"/>
+    <symbol id="ic-plane" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.2 9 4 6.4l-1.4 1.4 4.5 3.4-2.3 2.6-2.2-.5-.9.9 2.3 1.6 1.6 2.3.9-.9-.5-2.2 2.6-2.3 3.4 4.5 1.4-1.4L13 13.8l3.9-3.9c1-1 2.6-2.6 3.6-3.6a1.9 1.9 0 0 0-2.7-2.7c-1 1-2.6 2.6-3.6 3.6Z"/>
     </symbol>
-    <symbol id="ic-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
+    <symbol id="ic-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 8.5v7.3a1 1 0 0 1-.5.9l-7 3.9a1 1 0 0 1-1 0l-7-3.9a1 1 0 0 1-.5-.9V8.5"/>
+        <path d="m3.6 7.7 7.9-4.4a1 1 0 0 1 1 0l7.9 4.4-8.4 4.7Z"/>
+        <path d="M12 12.4V20"/>
+    </symbol>
+    <symbol id="ic-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3.5 18V6.5a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18Z"/>
     </symbol>
-    <symbol id="ic-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.5Z"/>
-        <path d="M13.5 3.5v5h5"/>
-        <path d="M9 13h6M9 16.5h6"/>
+    <symbol id="ic-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
     </symbol>
-    <symbol id="ic-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/>
-        <path d="M3.5 9.5h17M9.5 9.5v10"/>
+    <symbol id="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m6.5 12.5 3.6 3.6 7.4-7.8"/>
     </symbol>
-    <symbol id="ic-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/>
-        <path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15M15 4.5v15"/>
+    <symbol id="ic-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3.5" y="5" width="17" height="15" rx="3"/>
+        <path d="M8 3v4M16 3v4M3.5 10h17"/>
+    </symbol>
+    <symbol id="ic-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>
+    </symbol>
+    <symbol id="ic-sparkle" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3L12 2.5Z"/>
+    </symbol>
+    <symbol id="ic-apple" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M16.365 1.43c0 1.14-.42 2.2-1.26 3.01-.9.87-1.98 1.38-3.08 1.29-.13-1.1.41-2.24 1.2-3.01.87-.86 2.09-1.44 3.14-1.29zM20.5 17.06c-.5 1.16-.74 1.68-1.39 2.7-.9 1.43-2.17 3.2-3.74 3.22-1.4.01-1.76-.91-3.66-.9-1.9.01-2.29.92-3.69.9-1.57-.02-2.77-1.62-3.67-3.04-2.52-3.99-2.79-8.68-1.23-11.17 1.1-1.77 2.85-2.8 4.49-2.8 1.67 0 2.72.92 4.1.92 1.34 0 2.16-.92 4.09-.92 1.46 0 3.01.8 4.11 2.17-3.61 1.98-3.02 7.13.59 8.92z"/>
+    </symbol>
+    <symbol id="ic-android" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 16c0-4 3.1-7 7-7s7 3 7 7H5Z"/>
+        <path d="M8.5 9.5 6.8 6.8"/>
+        <path d="M15.5 9.5 17.2 6.8"/>
+        <circle cx="9.6" cy="13.2" r="0.8" fill="currentColor" stroke="none"/>
+        <circle cx="14.4" cy="13.2" r="0.8" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ic-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="9"/>
+        <path d="M3.6 9h16.8M3.6 15h16.8"/>
+        <path d="M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/>
     </symbol>
 </svg>
 
-<header class="site-header">
-    <div class="wrap">
+<header class="site-header" id="site-header">
+    <div class="header-inner">
         <a class="brand" href="/">
             <img alt="" src="brand-stack.svg" width="28" height="28">
             <span>Squawk<span class="it">It</span></span>
         </a>
+
+        <div class="header-right">
+            <nav class="site-nav" id="site-nav" aria-label="Primary">
+                <a href="#features">Features</a>
+                <a href="#get-the-app">Get the App</a>
+                <a class="nav-mobile-cta" href="/login">Get Started for Free</a>
+            </nav>
+            <a class="header-cta" href="/login">Start for Free</a>
+            <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">
+                <svg aria-hidden="true"><use href="#ic-menu"></use></svg>
+            </button>
+        </div>
     </div>
 </header>
 
 <main id="main">
 
-    <!-- ---------------------------------------------------------- hero -->
+    <!-- =========================================================== HERO -->
     <section class="hero">
-        <div class="wrap hero-grid">
-            <div class="hero-content">
-                <h1>
-                    Track services<br>
-                    <span class="accent">across all your stuff.</span>
-                </h1>
-                <p class="hero-sub">
-                    Know what’s due. Log what’s done. One clean, shared maintenance history for your aircraft, vehicles, machinery, or home — fast, calm, and works 100% offline.
-                </p>
-                <div class="hero-cta">
-                    <a class="btn btn-light" href="/login">Continue on web</a>
-                    <a class="btn btn-outline-light" href="#get-the-app">Get the app</a>
-                </div>
-            </div>
+        <div class="parallax-bg hero-bg" data-parallax="0.32" aria-hidden="true">
+            <img src="images/hero-claymation.webp" alt="" width="1536" height="864" decoding="async" fetchpriority="high">
+        </div>
+        <div class="hero-scrim" aria-hidden="true"></div>
 
-            <!-- The Reassuring Service Passport -->
-            <div class="passport-stage" aria-hidden="true">
-                <div class="floating-pill pill-top">
-                    <svg class="pill-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-                    <span>Free and Private</span>
-                </div>
+        <!-- Sculpted floating clay maintenance charms -->
+        <div class="clay-charm charm-check" data-parallax="-0.14" aria-hidden="true">
+            <svg><use href="#ic-check"></use></svg>
+        </div>
+        <div class="clay-charm charm-calendar" data-parallax="-0.18" aria-hidden="true">
+            <svg><use href="#ic-calendar"></use></svg>
+        </div>
+        <div class="clay-charm charm-wrench" data-parallax="-0.12" aria-hidden="true">
+            <svg><use href="#ic-wrench"></use></svg>
+        </div>
 
-                <div class="service-passport">
-                    <div class="passport-header">
-                        <div class="passport-title-wrap">
-                            <span class="passport-label">Active Equipment Record</span>
-                            <span class="passport-title">Universal Service Passport</span>
-                        </div>
-                        <span class="status-chip chip-positive">● UP TO DATE</span>
+        <div class="hero-stack">
+            <h1>Maintain everything.<br>Forget nothing.</h1>
+            <p class="hero-sub">
+                Track your car, home, boat, bike, aircraft, or anything else — with AI-suggested tasks.
+            </p>
+
+            <div class="hero-cta-group">
+                <a class="cta-pill" href="/login">Get Started for Free</a>
+
+                <div class="platform-strip">
+                    <div class="platform-icons">
+                        <a class="platform-circle" href="https://apps.apple.com/us/app/squawkit/id6801955033" target="_blank" rel="noopener" aria-label="Download on iOS App Store">
+                            <svg aria-hidden="true"><use href="#ic-apple"></use></svg>
+                        </a>
+                        <a class="platform-circle" href="https://play.google.com/store/apps/details?id=dev.fanfly.wingslog" target="_blank" rel="noopener" aria-label="Get it on Android Google Play">
+                            <svg aria-hidden="true"><use href="#ic-android"></use></svg>
+                        </a>
+                        <a class="platform-circle" href="/login" aria-label="Open SquawkIt on Web">
+                            <svg aria-hidden="true"><use href="#ic-globe"></use></svg>
+                        </a>
                     </div>
-
-                    <div class="passport-body">
-                        <!-- Record 1: Past / Completed -->
-                        <div class="passport-row">
-                            <div class="record-icon icon-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></div>
-                            <div class="record-content">
-                                <div class="record-title">Routine Fluid &amp; Filter Service</div>
-                                <div class="record-sub">Signed off by certified technician · Work order attached</div>
-                            </div>
-                            <span class="status-chip chip-positive">COMPLETED</span>
-                        </div>
-
-                        <!-- Record 2: Present / Due Soon -->
-                        <div class="passport-row">
-                            <div class="record-icon icon-due"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
-                            <div class="record-content">
-                                <div class="record-title">Seasonal Safety Inspection</div>
-                                <div class="record-sub">Interval reminder active · Due in 14 days</div>
-                            </div>
-                            <span class="status-chip chip-caution">IN 14 DAYS</span>
-                        </div>
-
-                        <!-- Record 3: Future / Scheduled -->
-                        <div class="passport-row">
-                            <div class="record-icon icon-sched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
-                            <div class="record-content">
-                                <div class="record-title">Annual Recertification</div>
-                                <div class="record-sub">Recurring milestone · Automatically computes from logs</div>
-                            </div>
-                            <span class="status-chip chip-neutral">SCHEDULED</span>
-                        </div>
-                    </div>
-
-                    <div class="passport-footer">
-                        <div class="footer-item">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                            <span>Shared with your crew</span>
-                        </div>
-                        <div class="footer-item">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-                            <span>Documents attached</span>
-                        </div>
-                        <div class="footer-item">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-                            <span>Assisted by AI</span>
-                        </div>
-                    </div>
+                    <span class="platform-label">Available on web, iOS and Android</span>
                 </div>
             </div>
         </div>
-    </section>
 
-    <!-- ---------------------------------------------------------- features -->
-    <!-- Six features, one preview at a time. Without JavaScript every description is open and the
-         first preview shows; promo.js turns the list into a stepper. The section is a fixed
-         height either way: the preview panel is a fixed box, and the open description always
-         takes the height of the tallest one (see --step-body-h in promo.css). -->
-    <section class="section" id="features">
-        <div class="wrap stepper" id="stepper">
-            <div>
-                <h2>Everything that keeps your things in service</h2>
-
-                <ol class="steps">
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-box"></use></svg>Track anything you want
-                            </button>
-                            <div class="step-body">
-                                <p><a href="/aircraft">Airplane</a>, <a href="/car">car</a>,
-                                    <a href="/bike">bike</a>, <a href="/boat">boat</a>,
-                                    <a href="/home">home</a> — or a custom type. Each brings its own
-                                    fields, meters and a recommended starter schedule.</p>
-                            </div>
-                        </div>
-                    </li>
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-repeat"></use></svg>Tasks that recur the right way
-                            </button>
-                            <div class="step-body">
-                                <p>AI suggests the tasks for each thing. Due by calendar or meter —
-                                    whichever comes first.</p>
-                            </div>
-                        </div>
-                    </li>
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-warn"></use></svg>An issue log that fits the thing
-                            </button>
-                            <div class="step-body">
-                                <p>Log anything that needs attention — a squawk, a warning light, a
-                                    leak — with a priority, photos and the part it affects.</p>
-                            </div>
-                        </div>
-                    </li>
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-bell"></use></svg>Due-soon and overdue reminders
-                            </button>
-                            <div class="step-body">
-                                <p>Know before anything lapses. Safety-critical items always sit at
-                                    the top of the list.</p>
-                            </div>
-                        </div>
-                    </li>
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-group"></use></svg>Share with the people who help
-                            </button>
-                            <div class="step-body">
-                                <p>Invite a mechanic, co-owner or family member. Everyone logs
-                                    against the same record.</p>
-                            </div>
-                        </div>
-                    </li>
-                    <li class="step">
-                        <span class="step-rail"></span>
-                        <div class="step-main">
-                            <button class="step-head" type="button" aria-controls="feature-panel">
-                                <svg aria-hidden="true"><use href="#ic-download"></use></svg>Export your records
-                            </button>
-                            <div class="step-body">
-                                <p>A ZIP of a thing’s full history — PDF, CSV and spreadsheet, with
-                                    every attachment. Your data is yours.</p>
-                            </div>
-                        </div>
-                    </li>
-                </ol>
-            </div>
-
-            <!-- One preview per feature, stacked in the same box. The first carries real links to
-                 the vertical pages; the other five are decorative, and say nothing the list
-                 beside them does not. -->
-            <div class="panel" id="feature-panel">
-                <div class="pane-counter" aria-hidden="true">01 / 06</div>
-
-                <div class="pane pane-card is-active">
-                    <div class="pane-head"><b>Your things</b><span>5 items</span></div>
-                    <a class="row" href="/aircraft">
-                        <span class="row-icon"><svg aria-hidden="true"><use href="#ic-plane"></use></svg></span>
-                        <span class="row-body">
-                            <span class="row-title">N172SP</span>
-                            <span class="row-sub">Cessna 172S · Aircraft</span>
-                        </span>
-                        <svg class="chevron" aria-hidden="true"><use href="#ic-chevron"></use></svg>
-                    </a>
-                    <a class="row" href="/car">
-                        <span class="row-icon"><svg aria-hidden="true"><use href="#ic-car"></use></svg></span>
-                        <span class="row-body">
-                            <span class="row-title">4Runner</span>
-                            <span class="row-sub">Toyota 2019 · Car</span>
-                        </span>
-                        <svg class="chevron" aria-hidden="true"><use href="#ic-chevron"></use></svg>
-                    </a>
-                    <a class="row" href="/boat">
-                        <span class="row-icon"><svg aria-hidden="true"><use href="#ic-boat"></use></svg></span>
-                        <span class="row-body">
-                            <span class="row-title">Blue Heron</span>
-                            <span class="row-sub">Boston Whaler · Boat</span>
-                        </span>
-                        <svg class="chevron" aria-hidden="true"><use href="#ic-chevron"></use></svg>
-                    </a>
-                    <a class="row" href="/bike">
-                        <span class="row-icon"><svg aria-hidden="true"><use href="#ic-bike"></use></svg></span>
-                        <span class="row-body">
-                            <span class="row-title">Gravel bike</span>
-                            <span class="row-sub">Bike</span>
-                        </span>
-                        <svg class="chevron" aria-hidden="true"><use href="#ic-chevron"></use></svg>
-                    </a>
-                    <a class="row" href="/home">
-                        <span class="row-icon"><svg aria-hidden="true"><use href="#ic-home"></use></svg></span>
-                        <span class="row-body">
-                            <span class="row-title">Furnace</span>
-                            <span class="row-sub">Home system</span>
-                        </span>
-                        <svg class="chevron" aria-hidden="true"><use href="#ic-chevron"></use></svg>
-                    </a>
-                    <div class="pane-add" aria-hidden="true">
-                        <svg><use href="#ic-plus"></use></svg>Add a thing
-                    </div>
-                </div>
-
-                <div class="pane pane-card pane-task" aria-hidden="true">
-                    <div class="task-head">
-                        <div>
-                            <b>Oil &amp; filter</b>
-                            <span><span class="data">N172SP</span> · Engine</span>
-                        </div>
-                        <span class="pill pill-due">DUE SOON</span>
-                    </div>
-                    <div class="gauge">
-                        <div><span>Engine hours</span><span class="data">42.1 / 50.0</span></div>
-                        <div class="gauge-track"><i class="warn" style="width:84%"></i></div>
-                    </div>
-                    <div class="gauge">
-                        <div><span>Calendar</span><span>4 / 6 months</span></div>
-                        <div class="gauge-track"><i style="width:66%"></i></div>
-                    </div>
-                    <div class="task-foot"><span>Whichever comes first</span><b class="data">7.9 h left</b></div>
-                </div>
-
-                <div class="pane pane-card" aria-hidden="true">
-                    <div class="pane-head"><b>Squawks · N172SP</b></div>
-                    <div class="issue issue-aog">
-                        <span class="pill pill-over">AOG</span>
-                        <b>Mag drop on left magneto, 175 rpm</b>
-                        <span>Engine · 2 photos · grounds the aircraft</span>
-                    </div>
-                    <div class="issue">
-                        <span class="pill pill-open">OPEN</span>
-                        <b>Left nav light intermittent</b>
-                        <span>Airframe · logged 3 days ago</span>
-                    </div>
-                    <div class="issue">
-                        <span class="pill pill-muted">DEFERRED</span>
-                        <b>Cabin door seal worn at hinge</b>
-                    </div>
-                </div>
-
-                <div class="pane pane-alerts" aria-hidden="true">
-                    <div class="alert alert-over">
-                        <span class="alert-icon"><svg><use href="#ic-bell"></use></svg></span>
-                        <div>
-                            <div><b>Annual inspection · N172SP</b><span class="pill pill-over">OVERDUE</span></div>
-                            <span>3 days ago</span>
-                        </div>
-                    </div>
-                    <div class="alert alert-due">
-                        <span class="alert-icon"><svg><use href="#ic-bell"></use></svg></span>
-                        <div>
-                            <div><b>Oil change · 4Runner</b><span class="pill pill-due">DUE SOON</span></div>
-                            <span>In <span class="data">210 mi</span></span>
-                        </div>
-                    </div>
-                    <div class="alert alert-due">
-                        <span class="alert-icon"><svg><use href="#ic-bell"></use></svg></span>
-                        <div>
-                            <div><b>Furnace filter · Home</b><span class="pill pill-due">DUE SOON</span></div>
-                            <span>In 34 days</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pane pane-card" aria-hidden="true">
-                    <div class="pane-head">
-                        <b>Shared · N172SP</b>
-                        <span class="invite"><svg><use href="#ic-user-plus"></use></svg>Invite</span>
-                    </div>
-                    <div class="person">
-                        <span class="avatar avatar-a">DR</span>
-                        <div><b>Dana Ruiz</b><span>A&amp;P / IA</span></div>
-                        <span>Can log work</span>
-                    </div>
-                    <div class="person">
-                        <span class="avatar avatar-b">SK</span>
-                        <div><b>Sam Keller</b><span>Co-owner</span></div>
-                        <span>Full access</span>
-                    </div>
-                    <div class="person">
-                        <span class="avatar avatar-c">YO</span>
-                        <div><b>You</b><span>Owner</span></div>
-                        <span>Owner</span>
-                    </div>
-                    <div class="pane-note">Everyone logs against the same record.</div>
-                </div>
-
-                <div class="pane pane-card pane-export" aria-hidden="true">
-                    <div class="export-head">
-                        <span class="row-icon"><svg><use href="#ic-folder"></use></svg></span>
-                        <div><b>N172SP-records.zip</b><span>Full history · 48.2 MB</span></div>
-                    </div>
-                    <div class="files">
-                        <div><svg><use href="#ic-file"></use></svg><span>history.pdf</span><span>2.1 MB</span></div>
-                        <div><svg><use href="#ic-table"></use></svg><span>logs.csv</span><span>84 KB</span></div>
-                        <div><svg><use href="#ic-grid"></use></svg><span>records.xlsx</span><span>112 KB</span></div>
-                        <div><svg><use href="#ic-folder"></use></svg><span>attachments/</span><span>42 files</span></div>
-                    </div>
-                    <div class="export-btn"><svg><use href="#ic-download"></use></svg>Export records</div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- ---------------------------------------------------------- get the app -->
-    <section class="section" id="get-the-app">
-        <div class="wrap">
-            <div class="app-band">
+        <div class="hero-dock" aria-hidden="true">
+            <div class="dock-item">
+                <span class="dock-icon"><svg><use href="#ic-car"></use></svg></span>
                 <div>
-                    <p class="eyebrow">MOBILE APP</p>
-                    <h2>Take SquawkIt on the go</h2>
-                    <p class="lede">Log tach time, close out a squawk, or snap a photo of the work
-                        order right where it happens. Everything syncs with the web app.</p>
-
-                    <div class="store-links">
-                        <a class="store" href="https://play.google.com/store/apps/details?id=dev.fanfly.wingslog" target="_blank" rel="noopener">
-                            <svg width="22" height="22" viewBox="0 0 28.99 31.99" aria-hidden="true">
-                                <path fill="#EA4335" d="M13.54 15.28.12 29.34a3.66 3.66 0 0 0 5.33 2.16l15.1-8.6Z"/>
-                                <path fill="#FBBC04" d="m27.11 12.89-6.53-3.74-7.35 6.45 7.38 7.28 6.48-3.7a3.54 3.54 0 0 0 1.5-4.79 3.62 3.62 0 0 0-1.5-1.5z"/>
-                                <path fill="#4285F4" d="M.12 2.66a3.57 3.57 0 0 0-.12.92v24.84a3.57 3.57 0 0 0 .12.92L14 15.64Z"/>
-                                <path fill="#34A853" d="m13.64 16 6.94-6.85L5.5.51A3.73 3.73 0 0 0 3.63 0 3.64 3.64 0 0 0 .12 2.65Z"/>
-                            </svg>
-                            <span><small>GET IT ON</small><b>Google Play</b></span>
-                        </a>
-                        <a class="store" href="https://apps.apple.com/us/app/squawkit/id6801955033" target="_blank" rel="noopener">
-                            <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M16.365 1.43c0 1.14-.42 2.2-1.26 3.01-.9.87-1.98 1.38-3.08 1.29-.13-1.1.41-2.24 1.2-3.01.87-.86 2.09-1.44 3.14-1.29zM20.5 17.06c-.5 1.16-.74 1.68-1.39 2.7-.9 1.43-2.17 3.2-3.74 3.22-1.4.01-1.76-.91-3.66-.9-1.9.01-2.29.92-3.69.9-1.57-.02-2.77-1.62-3.67-3.04-2.52-3.99-2.79-8.68-1.23-11.17 1.1-1.77 2.85-2.8 4.49-2.8 1.67 0 2.72.92 4.1.92 1.34 0 2.16-.92 4.09-.92 1.46 0 3.01.8 4.11 2.17-3.61 1.98-3.02 7.13.59 8.92z"/>
-                            </svg>
-                            <span><small>DOWNLOAD ON THE</small><b>App Store</b></span>
-                        </a>
-                    </div>
-
-                    <p class="requirements">Android 13 or later. iOS 26.2 or later.</p>
+                    <span class="dock-title">Family SUV</span>
+                    <span class="dock-sub data">68,420 mi</span>
                 </div>
+            </div>
+            <span class="dock-divider"></span>
+            <div>
+                <span class="dock-metric-label">NEXT DUE</span>
+                <span class="dock-metric-val">Oil service · <span class="data">210 mi</span></span>
+            </div>
+            <span class="dock-divider"></span>
+            <span class="ai-pill">
+                <svg><use href="#ic-sparkle"></use></svg>
+                AI SCHEDULE ACTIVE
+            </span>
+        </div>
+    </section>
 
-                <!-- Decorative: the app icon on the three kinds of screen the app runs on. -->
-                <div class="devices" aria-hidden="true">
-                    <div class="device device-laptop">
-                        <div class="device-screen"><img alt="" src="brand-stack.svg"></div>
+    <!-- =========================================================== PARALLAX STATEMENT -->
+    <section class="statement-band">
+        <div class="parallax-bg" data-parallax="0.34" aria-hidden="true">
+            <img src="images/twilight-claymation.webp" alt="" width="1536" height="864" loading="lazy" decoding="async">
+        </div>
+        <div class="statement-scrim" aria-hidden="true"></div>
+
+        <div class="statement-inner reveal">
+            <h2>What’s wrong. What’s due.<br>What’s done.</h2>
+            <p>One live record — synced across phone, tablet, and web.</p>
+        </div>
+    </section>
+
+    <!-- =========================================================== PANE 01: TEMPLATES -->
+    <section class="pane-section" id="features">
+        <div class="wrap pane-grid">
+            <div class="pane-copy reveal">
+                <span class="pane-eyebrow">01 / TEMPLATES</span>
+                <h2>Tailored to what you own.</h2>
+                <p>Miles, engine hours, or calendar dates — ready in seconds.</p>
+            </div>
+
+            <div class="pane-visual reveal">
+                <div class="template-grid">
+                    <a class="template-tile is-featured" href="/car">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-car"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Car</span>
+                            <span class="tile-metric data">68,420 mi</span>
+                        </span>
+                    </a>
+                    <a class="template-tile" href="/home">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-home"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Home</span>
+                            <span class="tile-metric">Seasonal</span>
+                        </span>
+                    </a>
+                    <a class="template-tile" href="/boat">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-boat"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Boat</span>
+                            <span class="tile-metric data">242 hrs</span>
+                        </span>
+                    </a>
+                    <a class="template-tile" href="/bike">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-bike"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Bike</span>
+                            <span class="tile-metric data">1,180 mi</span>
+                        </span>
+                    </a>
+                    <a class="template-tile" href="/aircraft">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-plane"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Aircraft</span>
+                            <span class="tile-metric data">1,412 hrs</span>
+                        </span>
+                    </a>
+                    <a class="template-tile is-custom" href="/everything">
+                        <span class="tile-icon"><svg aria-hidden="true"><use href="#ic-box"></use></svg></span>
+                        <span class="tile-text">
+                            <span class="tile-name">Anything else</span>
+                            <span class="tile-metric">Custom item</span>
+                        </span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================== PANE 02: DEADLINES -->
+    <section class="pane-section pane-alt">
+        <div class="wrap pane-grid is-reversed">
+            <div class="pane-copy reveal">
+                <span class="pane-eyebrow">02 / DEADLINES</span>
+                <h2>Customizable deadline tracking.</h2>
+                <p>Start with AI-suggested tasks, then track by date, miles, or hours.</p>
+            </div>
+
+            <div class="pane-visual">
+                <div class="gauge-card reveal" aria-hidden="true">
+                    <div class="gauge-head">
+                        <span class="gauge-title">Oil &amp; Filter · Family SUV</span>
+                        <span class="status-pill">DUE SOON</span>
                     </div>
-                    <div class="device device-tablet">
-                        <div class="device-screen"><img alt="" src="brand-stack.svg"></div>
+
+                    <div class="gauge-hero-num">
+                        <strong>210</strong>
+                        <span>miles left</span>
                     </div>
-                    <div class="device device-phone">
-                        <div class="device-screen"><img alt="" src="brand-stack.svg"></div>
+
+                    <div class="gauge-bars">
+                        <div class="gauge-row">
+                            <div class="gauge-labels">
+                                <span>Odometer</span>
+                                <span class="data">4,790 / 5,000 mi</span>
+                            </div>
+                            <div class="gauge-track">
+                                <div class="gauge-fill is-warn" style="width:94%"></div>
+                            </div>
+                        </div>
+
+                        <div class="gauge-row">
+                            <div class="gauge-labels">
+                                <span>Calendar</span>
+                                <span class="data">4 / 6 months</span>
+                            </div>
+                            <div class="gauge-track">
+                                <div class="gauge-fill is-blue" style="width:66%"></div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
     </section>
+
+    <!-- =========================================================== PANE 03: SHARING -->
+    <section class="pane-section pane-dark">
+        <div class="wrap pane-grid">
+            <div class="pane-copy reveal">
+                <span class="pane-eyebrow">03 / SHARING</span>
+                <h2>Share the item, not your account.</h2>
+                <p>Invite a partner, mechanic, or co-owner to one record.</p>
+            </div>
+
+            <div class="pane-visual reveal">
+                <div class="sharing-card" aria-hidden="true">
+                    <div class="sharing-item-pill">
+                        <svg><use href="#ic-car"></use></svg>
+                        <span>Family SUV</span>
+                    </div>
+
+                    <div class="avatar-trio">
+                        <div class="avatar-tile">
+                            <span class="avatar-circle av-you">YO</span>
+                            <div>
+                                <span class="avatar-name">You</span>
+                                <span class="avatar-role">Owner</span>
+                            </div>
+                        </div>
+                        <div class="avatar-tile">
+                            <span class="avatar-circle av-partner">MC</span>
+                            <div>
+                                <span class="avatar-name">Maya</span>
+                                <span class="avatar-role">Partner</span>
+                            </div>
+                        </div>
+                        <div class="avatar-tile">
+                            <span class="avatar-circle av-mech">DB</span>
+                            <div>
+                                <span class="avatar-name">Devon</span>
+                                <span class="avatar-role">Mechanic</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================== PANE 04: EXPORT -->
+    <section class="pane-section">
+        <div class="wrap pane-grid is-reversed">
+            <div class="pane-copy reveal">
+                <span class="pane-eyebrow">04 / EXPORT</span>
+                <h2>One click. Full history.</h2>
+                <p>PDF, spreadsheets, and every receipt in a single ZIP.</p>
+            </div>
+
+            <div class="pane-visual reveal">
+                <div class="export-card" aria-hidden="true">
+                    <span class="export-icon"><svg><use href="#ic-folder"></use></svg></span>
+                    <div>
+                        <span class="export-filename">My-Car-History.zip</span>
+                        <span class="export-meta">Complete archive · 34.8 MB</span>
+                    </div>
+                    <div class="format-pills">
+                        <span class="format-pill">PDF</span>
+                        <span class="format-pill">CSV</span>
+                        <span class="format-pill">XLSX</span>
+                        <span class="format-pill">28 Photos</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================== FINALE CTA -->
+    <section class="finale-band" id="get-the-app">
+        <div class="parallax-bg" data-parallax="0.24" aria-hidden="true">
+            <img src="images/twilight-claymation.webp" alt="" width="1536" height="864" loading="lazy" decoding="async">
+        </div>
+        <div class="finale-scrim" aria-hidden="true"></div>
+
+        <div class="finale-inner reveal">
+            <h2>Free to start.<br>On every device.</h2>
+
+            <div class="finale-actions">
+                <a class="store-badge" href="https://apps.apple.com/us/app/squawkit/id6801955033" target="_blank" rel="noopener">
+                    <svg aria-hidden="true"><use href="#ic-apple"></use></svg>
+                    <span><small>DOWNLOAD ON THE</small><b>App Store</b></span>
+                </a>
+                <a class="store-badge" href="https://play.google.com/store/apps/details?id=dev.fanfly.wingslog" target="_blank" rel="noopener">
+                    <svg viewBox="0 0 28.99 31.99" aria-hidden="true">
+                        <path fill="#EA4335" d="M13.54 15.28.12 29.34a3.66 3.66 0 0 0 5.33 2.16l15.1-8.6Z"/>
+                        <path fill="#FBBC04" d="m27.11 12.89-6.53-3.74-7.35 6.45 7.38 7.28 6.48-3.7a3.54 3.54 0 0 0 1.5-4.79 3.62 3.62 0 0 0-1.5-1.5z"/>
+                        <path fill="#4285F4" d="M.12 2.66a3.57 3.57 0 0 0-.12.92v24.84a3.57 3.57 0 0 0 .12.92L14 15.64Z"/>
+                        <path fill="#34A853" d="m13.64 16 6.94-6.85L5.5.51A3.73 3.73 0 0 0 3.63 0 3.64 3.64 0 0 0 .12 2.65Z"/>
+                    </svg>
+                    <span><small>GET IT ON</small><b>Google Play</b></span>
+                </a>
+                <a class="cta-pill cta-pill-light" href="/login">Get Started for Free</a>
+            </div>
+        </div>
+    </section>
+
 </main>
 
 <footer class="site-footer">
-    <div class="wrap">
+    <div class="footer-inner">
         <p>© 2026 SquawkIt. A personal convenience tool — not a certified maintenance record system,
             and not a replacement for the official aircraft logbooks required by your aviation
             authority or any other record you are required to keep.</p>
         <nav class="footer-links" aria-label="Footer">
-            <a href="/privacy.html" target="_blank" rel="noopener">Terms &amp; Privacy</a>
+            <a href="/car">Car</a>
+            <a href="/home">Home</a>
+            <a href="/boat">Boat</a>
+            <a href="/bike">Bike</a>
+            <a href="/aircraft">Aircraft</a>
+            <a href="/everything">Everything else</a>
+            <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>
             <a href="/support.html" target="_blank" rel="noopener">Support</a>
         </nav>
     </div>

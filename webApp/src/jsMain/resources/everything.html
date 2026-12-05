@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+
+    <!-- Per-vertical landing page: Everything Else / Custom items (#908). Mirrors aircraft.html,
+         car.html, boat.html, bike.html and home.html with SquawkIt's custom template vocabulary
+         (GenericLexicon) and AI-suggested schedules for hobbies, pets, tools and projects. -->
+
+    <!-- ============ PRIMARY SEO ============ -->
+    <title>Maintenance Log for Everything Else — Projects, Pets, Gear &amp; Tools | SquawkIt</title>
+    <meta content="Track maintenance, care schedules and history for anything you own — 3D printers, pets, hiking gear, garden tools, tractors or custom projects. AI-suggested tasks, works offline, syncs everywhere."
+          name="description">
+    <link href="https://squawkit.fanfly.dev/everything" rel="canonical">
+    <meta content="index, follow, max-image-preview:large" name="robots">
+    <meta content="SquawkIt" name="author">
+
+    <!-- ============ ICONS ============ -->
+    <link href="favicon.ico" rel="icon" sizes="32x32">
+    <link href="favicon-192.png" rel="icon" sizes="192x192" type="image/png">
+    <link href="apple-touch-icon.png" rel="apple-touch-icon">
+    <link rel="preload" as="image" href="images/hero-everything.webp" type="image/webp" fetchpriority="high">
+
+    <meta content="#CBEBFF" media="(prefers-color-scheme: light)" name="theme-color">
+    <meta content="#131316" media="(prefers-color-scheme: dark)" name="theme-color">
+
+    <!-- ============ OPEN GRAPH ============ -->
+    <meta content="SquawkIt — Maintenance &amp; Care Log for Everything Else" property="og:title">
+    <meta content="3D printers, pets, hiking gear, farming tools or any custom project — track recurring tasks, issues, logs and attachments in one calm record."
+          property="og:description">
+    <meta content="website" property="og:type">
+    <meta content="https://squawkit.fanfly.dev/everything" property="og:url">
+    <meta content="SquawkIt" property="og:site_name">
+    <meta content="https://squawkit.fanfly.dev/og-image.png" property="og:image">
+    <meta content="1200" property="og:image:width">
+    <meta content="630" property="og:image:height">
+    <meta content="SquawkIt — custom maintenance and care log for everything else" property="og:image:alt">
+
+    <!-- ============ TWITTER CARD ============ -->
+    <meta content="summary_large_image" name="twitter:card">
+    <meta content="SquawkIt — Maintenance &amp; Care Log for Everything Else" name="twitter:title">
+    <meta content="3D printers, pets, hiking gear, farming tools or any custom project — recurring tasks, issues, logs and attachments in one record."
+          name="twitter:description">
+    <meta content="https://squawkit.fanfly.dev/og-image.png" name="twitter:image">
+    <meta content="SquawkIt — custom maintenance and care log for everything else" name="twitter:image:alt">
+
+    <!-- ============ STRUCTURED DATA ============ -->
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "@id": "https://squawkit.fanfly.dev/#app",
+            "name": "SquawkIt",
+            "description": "Personal maintenance and care tracker for custom items — 3D printers, pets, outdoor gear, farming tools, workshop equipment and personal projects.",
+            "url": "https://squawkit.fanfly.dev/everything",
+            "applicationCategory": "UtilitiesApplication",
+            "operatingSystem": "Web, iOS, Android",
+            "isAccessibleForFree": true,
+            "offers": {
+                "@type": "Offer",
+                "price": "0",
+                "priceCurrency": "USD"
+            },
+            "featureList": [
+                "Custom item setup for any hobby, pet, tool or project",
+                "AI-suggested recurring maintenance and care schedules",
+                "Calendar dates, hours or custom meter tracking",
+                "Issue tracking with photos, receipts, manuals and links",
+                "Per-item sharing with family, helpers or technicians",
+                "Full ZIP export with PDF, CSV and spreadsheet",
+                "Offline-first with sync across web, iOS and Android"
+            ]
+        }
+    </script>
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            "@id": "https://squawkit.fanfly.dev/everything#breadcrumb",
+            "itemListElement": [
+                {
+                    "@type": "ListItem",
+                    "position": 1,
+                    "name": "SquawkIt",
+                    "item": "https://squawkit.fanfly.dev/"
+                },
+                {
+                    "@type": "ListItem",
+                    "position": 2,
+                    "name": "Everything Else",
+                    "item": "https://squawkit.fanfly.dev/everything"
+                }
+            ]
+        }
+    </script>
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": "What kinds of things can I track with a custom item?",
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Anything that needs recurring care, checks or a written history — a 3D printer, a dog or cat's vet and grooming schedule, hiking and camping gear, lawn and farming equipment, an espresso machine, a generator or a workshop tool."
+                    }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Do I have to build the schedule from scratch?",
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "No. Name the item and SquawkIt can suggest a starter list of recurring tasks with sensible intervals. Keep what fits, edit the cadence, or write your own from scratch."
+                    }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Can I track things that don't have an odometer or hour meter?",
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Yes. Custom items work cleanly on calendar dates alone — weeks, months or specific dates — and you can add a meter whenever a machine or project actually calls for hours, cycles or distance."
+                    }
+                },
+                {
+                    "@type": "Question",
+                    "name": "Can I share one item without sharing everything else?",
+                    "acceptedAnswer": {
+                        "@type": "Answer",
+                        "text": "Yes. Sharing is per item. Share a pet's schedule with a family member or sitter, or a shared workshop printer with a partner, while keeping the rest of your account private."
+                    }
+                }
+            ]
+        }
+    </script>
+
+    <link href="promo.css" rel="stylesheet">
+    <link href="vertical.css" rel="stylesheet">
+
+    <!-- ============ ANALYTICS ============ -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-VPNQ92VG8F"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+
+        function gtag() {
+            window.dataLayer.push(arguments);
+        }
+
+        gtag('js', new Date());
+        gtag('config', 'G-VPNQ92VG8F');
+        gtag('event', 'screen_view', {screen_name: 'web_vertical_everything'});
+    </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="ic-plane" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.2 9 4 6.4l-1.4 1.4 4.5 3.4-2.3 2.6-2.2-.5-.9.9 2.3 1.6 1.6 2.3.9-.9-.5-2.2 2.6-2.3 3.4 4.5 1.4-1.4L13 13.8l3.9-3.9c1-1 2.6-2.6 3.6-3.6a1.9 1.9 0 0 0-2.7-2.7c-1 1-2.6 2.6-3.6 3.6Z"/>
+    </symbol>
+    <symbol id="ic-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 17h14M4 17v-4.2a2 2 0 0 1 .2-.9l1.9-3.7A2 2 0 0 1 7.9 7h8.2a2 2 0 0 1 1.8 1.2l1.9 3.7c.1.3.2.6.2.9V17"/>
+        <path d="M4.5 12h15"/>
+        <circle cx="7.5" cy="17" r="1.8"/>
+        <circle cx="16.5" cy="17" r="1.8"/>
+    </symbol>
+    <symbol id="ic-boat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3.4 16.4h17.2l-2.3 3.3a2 2 0 0 1-1.6.8H7.3a2 2 0 0 1-1.6-.8Z"/>
+        <path d="M12 3.2v13.2"/>
+        <path d="M12 5.4 18.2 13.4H12"/>
+    </symbol>
+    <symbol id="ic-bike" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="5.6" cy="17.2" r="3.4"/>
+        <circle cx="18.4" cy="17.2" r="3.4"/>
+        <path d="M5.6 17.2 10.2 8.8h4.4l3.8 8.4"/>
+        <path d="M8.6 8.8h4.2"/>
+        <path d="M12 17.2 14.6 8.8"/>
+    </symbol>
+    <symbol id="ic-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1Z"/>
+    </symbol>
+    <symbol id="ic-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 8.5v7.3a1 1 0 0 1-.5.9l-7 3.9a1 1 0 0 1-1 0l-7-3.9a1 1 0 0 1-.5-.9V8.5"/>
+        <path d="m3.6 7.7 7.9-4.4a1 1 0 0 1 1 0l7.9 4.4-8.4 4.7Z"/>
+        <path d="M12 12.4V20"/>
+    </symbol>
+    <symbol id="ic-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16M4 12h16M4 17h16"/>
+    </symbol>
+</svg>
+
+<header class="site-header">
+    <div class="wrap">
+        <a class="brand" href="/">
+            <img alt="" src="brand-stack.svg" width="28" height="28">
+            <span>Squawk<span class="it">It</span></span>
+        </a>
+
+        <nav class="site-nav" id="site-nav" aria-label="Sections">
+            <a href="#track">What you track</a>
+            <a href="#examples">Examples</a>
+            <a href="#faq">FAQ</a>
+            <a href="#get-the-app">Get the app</a>
+        </nav>
+
+        <div class="header-actions">
+            <a class="btn btn-primary" href="/login">Log in</a>
+            <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false"
+                    aria-controls="site-nav" aria-label="Open menu">
+                <svg aria-hidden="true"><use href="#ic-menu"></use></svg>
+            </button>
+        </div>
+    </div>
+</header>
+
+<nav class="crumbs" aria-label="Breadcrumb">
+    <div class="wrap">
+        <a href="/">SquawkIt</a>
+        <span class="sep" aria-hidden="true">›</span>
+        <span aria-current="page">Everything Else</span>
+    </div>
+</nav>
+
+<main id="main">
+
+    <!-- ---------------------------------------------------------- hero -->
+    <section class="hero-simple">
+        <div class="hero-art" data-parallax="0.22" aria-hidden="true">
+            <img src="images/hero-everything.webp" alt="" width="1536" height="864" decoding="async" fetchpriority="high">
+        </div>
+        <div class="hero-art-scrim" aria-hidden="true"></div>
+        <div class="wrap">
+            <h1>3D printers, pets, trails &amp; tools.<br><span class="accent">Track anything you care for.</span></h1>
+            <p class="hero-sub">
+                Not everything fits a preset. Start a custom item for your workshop printer, your
+                pets, your backpacking kit or your garden gear — with AI-suggested tasks, calm
+                reminders, and every receipt and note in one place.
+            </p>
+            <ul class="chips">
+                <li>3D Printers</li>
+                <li>Pets &amp; Vet Care</li>
+                <li>Outdoor Gear</li>
+                <li>Farm &amp; Garden</li>
+            </ul>
+            <div class="hero-cta">
+                <a class="btn btn-light" href="/login">Continue on web</a>
+                <a class="btn btn-outline-light" href="#get-the-app">Get the iPhone or Android app</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- story -->
+    <section class="section">
+        <div class="wrap">
+            <p class="eyebrow">WHY OWNERS USE IT</p>
+            <h2>Every project has a rhythm once you write it down</h2>
+            <p class="story">
+                The things you actually care about rarely come with a dealership reminder. A 3D
+                printer needs nozzle checks, belt tension and dried filament before a long print.
+                A dog or cat has flea preventatives, vaccinations and vet visits that quietly sneak
+                up. Hiking boots need re-waterproofing and first-aid kits expire between seasons.
+                Mowers, tractors and garden tools want sharpened blades and fresh oil before spring.
+                Give each one its own clean record — with AI-suggested tasks to get started fast —
+                and nothing slips through the cracks.
+            </p>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- vocabulary -->
+    <section class="section section-alt" id="track">
+        <div class="wrap">
+            <p class="eyebrow">WHAT YOU TRACK</p>
+            <h2>Plain words that fit whatever you own</h2>
+            <p class="lede">Pick a custom item and SquawkIt strips away every assumption: plain
+                language, no mandatory meters, and room for whatever schedule your thing runs on.</p>
+
+            <dl class="defs">
+                <div class="def">
+                    <dt>The thing</dt>
+                    <dd>Thing<small>Grouped under Stuff — give it a name, an optional model or note,
+                        and you are ready to go.</small></dd>
+                </div>
+                <div class="def">
+                    <dt>Something needs looking at</dt>
+                    <dd>Issues<small>A clicking extruder, a torn tent seam, a leaky hose — logged
+                        with a photo before it slips your mind.</small></dd>
+                </div>
+                <div class="def">
+                    <dt>Something recurs</dt>
+                    <dd>Tasks<small>Checks, cleanings, refills, vet visits or seasonal prep — due on
+                        calendar dates, hours or print cycles.</small></dd>
+                </div>
+                <div class="def">
+                    <dt>Something was done</dt>
+                    <dd>Logs<small>A dated history of every repair, replacement, vet visit or tune-up,
+                        searchable in seconds.</small></dd>
+                </div>
+                <div class="def">
+                    <dt>Who helped</dt>
+                    <dd>People<small>Your vet, groomer, small-engine shop or partner — kept right
+                        beside the work they did.</small></dd>
+                </div>
+                <div class="def">
+                    <dt>The paperwork</dt>
+                    <dd>Attachments<small>Photos, PDFs and links on any task or log — manuals,
+                        calibration notes, vet records and receipts.</small></dd>
+                </div>
+            </dl>
+
+            <ul class="tags">
+                <li>Ready</li>
+                <li>Out of service</li>
+                <li>Tasks due</li>
+                <li>AI-suggested tasks</li>
+            </ul>
+            <p class="note-strip">Mark an issue as Down when something is out of service — a broken
+                tool or a printer waiting on a nozzle — so it stays pinned at the top until fixed.</p>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- examples -->
+    <section class="section" id="examples">
+        <div class="wrap">
+            <p class="eyebrow">WHAT PEOPLE TRACK</p>
+            <h2>Ideas that work right out of the box</h2>
+            <p class="lede">Start with AI-suggested tasks for any item you name, or build your own
+                schedule in seconds. Four everyday examples:</p>
+
+            <div class="table-scroll">
+                <table class="pack">
+                    <thead>
+                    <tr>
+                        <th scope="col">Example</th>
+                        <th scope="col">Sample schedule</th>
+                        <th scope="col">What you keep</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr>
+                        <th scope="row">3D printer &amp; workshop</th>
+                        <td class="when">Every 200 hrs / 3 mo</td>
+                        <td class="note">Nozzle swap, lead-screw lubrication, belt tension check,
+                            bed calibration, filament dryer check, firmware &amp; profile notes.</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Dogs &amp; cats</th>
+                        <td class="when">Monthly / Annual</td>
+                        <td class="note">Flea &amp; tick preventatives, annual vaccinations,
+                            grooming, weight notes, vet receipts and microchip IDs.</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Hiking &amp; outdoor gear</th>
+                        <td class="when">Pre-season / 6 mo</td>
+                        <td class="note">Water filter backflush, boot waterproofing, tent seam
+                            check, first-aid kit expiration audit, headlamp batteries.</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Farming &amp; garden tools</th>
+                        <td class="when">Spring / Fall / 50 hrs</td>
+                        <td class="note">Blade sharpening, mower &amp; tractor oil change, air
+                            filter clean, fuel stabilizer, irrigation flush and tool oiling.</td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Espresso &amp; appliances</th>
+                        <td class="when">30 days / 6 months</td>
+                        <td class="note">Backflush, descaling, group gasket replacement, water
+                            filter cartridge, warranty PDF and model plate photo.</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="note-strip">Every task is yours to edit. Combine calendar reminders with
+                optional usage tracking whenever a tool or machine has an hour counter.</p>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- setup & sharing -->
+    <section class="section section-alt" id="setup">
+        <div class="wrap">
+            <p class="eyebrow">BUILT TO STAY OUT OF YOUR WAY</p>
+            <h2>Simple to start, structured when you need it</h2>
+
+            <div class="cols">
+                <div>
+                    <h3>AI-suggested schedules, your control</h3>
+                    <p>Type what you own — a Bambu X1C, a golden retriever, a compact tractor — and
+                        let SquawkIt propose a sensible maintenance or care schedule. Keep the tasks
+                        you want, tweak the intervals, and delete the rest.</p>
+                </div>
+                <div>
+                    <h3>Share one item, export anytime</h3>
+                    <p>Invite a family member, pet sitter or shop partner to one specific item
+                        without exposing the rest of your account. Export any item as a ZIP with
+                        PDF, CSV, spreadsheet and attachments whenever you need the full history.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- faq -->
+    <section class="section" id="faq">
+        <div class="wrap faq-grid">
+            <div>
+                <p class="eyebrow">QUESTIONS</p>
+                <h2>Custom item questions</h2>
+                <p class="lede">Something else? <a href="/support.html" target="_blank" rel="noopener">Contact support</a>.</p>
+            </div>
+
+            <div class="faq">
+                <details open>
+                    <summary>What kinds of things can I track with a custom item?</summary>
+                    <p>Anything that benefits from recurring reminders or a written history — a 3D
+                        printer, a dog or cat’s vet and preventative schedule, hiking and camping
+                        gear, garden and farming tools, a generator, an espresso machine or a hobby
+                        project.</p>
+                </details>
+                <details>
+                    <summary>Do I have to build the schedule from scratch?</summary>
+                    <p>No. Name the item and SquawkIt can suggest a starter set of recurring tasks
+                        with practical intervals. Keep what fits, adjust the cadence, or write your
+                        own tasks from scratch.</p>
+                </details>
+                <details>
+                    <summary>Can I track things that don’t have an odometer or hour meter?</summary>
+                    <p>Yes. Custom items work cleanly on calendar dates alone — weeks, months or
+                        specific dates — and you can add usage tracking whenever a tool or machine
+                        actually calls for hours or cycles.</p>
+                </details>
+                <details>
+                    <summary>Can I share one item without sharing everything else?</summary>
+                    <p>Yes. Sharing is per item. Share a pet’s schedule with a family member or
+                        sitter, or a shared workshop machine with a partner, while keeping every
+                        other item private.</p>
+                </details>
+            </div>
+        </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- cross links + app -->
+    <section class="section section-alt" id="get-the-app">
+        <div class="wrap">
+            <p class="eyebrow">PRESETS READY OUT OF THE BOX</p>
+            <h2>Dedicated templates for your bigger machines too</h2>
+            <p class="lede">One account, one app. Each preset brings its own vocabulary, meters and
+                starter schedule.</p>
+
+            <ul class="verticals">
+                <li><a href="/car"><svg aria-hidden="true"><use href="#ic-car"></use></svg>Car &amp; motorcycle maintenance</a></li>
+                <li><a href="/home"><svg aria-hidden="true"><use href="#ic-home"></use></svg>Home maintenance schedule</a></li>
+                <li><a href="/boat"><svg aria-hidden="true"><use href="#ic-boat"></use></svg>Boat maintenance log</a></li>
+                <li><a href="/bike"><svg aria-hidden="true"><use href="#ic-bike"></use></svg>Bike maintenance log</a></li>
+                <li><a href="/aircraft"><svg aria-hidden="true"><use href="#ic-plane"></use></svg>Aircraft maintenance log</a></li>
+            </ul>
+
+            <div class="store-links">
+                <a class="store" href="https://play.google.com/store/apps/details?id=dev.fanfly.wingslog" target="_blank" rel="noopener">
+                    <svg width="22" height="22" viewBox="0 0 28.99 31.99" aria-hidden="true">
+                        <path fill="#EA4335" d="M13.54 15.28.12 29.34a3.66 3.66 0 0 0 5.33 2.16l15.1-8.6Z"/>
+                        <path fill="#FBBC04" d="m27.11 12.89-6.53-3.74-7.35 6.45 7.38 7.28 6.48-3.7a3.54 3.54 0 0 0 1.5-4.79 3.62 3.62 0 0 0-1.5-1.5z"/>
+                        <path fill="#4285F4" d="M.12 2.66a3.57 3.57 0 0 0-.12.92v24.84a3.57 3.57 0 0 0 .12.92L14 15.64Z"/>
+                        <path fill="#34A853" d="m13.64 16 6.94-6.85L5.5.51A3.73 3.73 0 0 0 3.63 0 3.64 3.64 0 0 0 .12 2.65Z"/>
+                    </svg>
+                    <span><small>GET IT ON</small><b>Google Play</b></span>
+                </a>
+                <a class="store" href="https://apps.apple.com/us/app/squawkit/id6801955033" target="_blank" rel="noopener">
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M16.365 1.43c0 1.14-.42 2.2-1.26 3.01-.9.87-1.98 1.38-3.08 1.29-.13-1.1.41-2.24 1.2-3.01.87-.86 2.09-1.44 3.14-1.29zM20.5 17.06c-.5 1.16-.74 1.68-1.39 2.7-.9 1.43-2.17 3.2-3.74 3.22-1.4.01-1.76-.91-3.66-.9-1.9.01-2.29.92-3.69.9-1.57-.02-2.77-1.62-3.67-3.04-2.52-3.99-2.79-8.68-1.23-11.17 1.1-1.77 2.85-2.8 4.49-2.8 1.67 0 2.72.92 4.1.92 1.34 0 2.16-.92 4.09-.92 1.46 0 3.01.8 4.11 2.17-3.61 1.98-3.02 7.13.59 8.92z"/>
+                    </svg>
+                    <span><small>DOWNLOAD ON THE</small><b>App Store</b></span>
+                </a>
+            </div>
+            <p class="requirements">Android 13 or later. iOS 26.2 or later. The web app works in any
+                modern browser.</p>
+        </div>
+    </section>
+</main>
+
+<footer class="site-footer">
+    <div class="wrap">
+        <p>© 2026 SquawkIt. A personal convenience tool — not a certified maintenance record system,
+            and not a replacement for the official aircraft logbooks required by your aviation
+            authority or any other record you are required to keep.</p>
+        <div class="footer-navs">
+            <nav class="footer-links" aria-label="Maintenance logs by type">
+                <a href="/aircraft">Aircraft</a>
+                <a href="/car">Cars &amp; motorcycles</a>
+                <a href="/boat">Boats</a>
+                <a href="/bike">Bikes</a>
+                <a href="/home">Homes</a>
+                <a href="/everything">Everything else</a>
+            </nav>
+            <nav class="footer-links" aria-label="Footer">
+                <a href="/login">Log in</a>
+                <a href="/privacy.html" target="_blank" rel="noopener">Terms &amp; Privacy</a>
+                <a href="/support.html" target="_blank" rel="noopener">Support</a>
+                <a href="/">All of SquawkIt</a>
+            </nav>
+        </div>
+    </div>
+</footer>
+
+<script src="promo.js"></script>
+</body>
+</html>

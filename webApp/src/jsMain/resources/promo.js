@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * The promo page's only script. Deliberately small enough to type-check with `// @ts-check` and
- * jsconfig.json rather than a build step — if it outgrows that, see the design doc's §6.1 for the
- * esbuild escape hatch.
+ * The promo & vertical pages' shared script. Deliberately small enough to type-check with
+ * `// @ts-check` and jsconfig.json rather than a build step — if it outgrows that, see the design
+ * doc's §6.1 for the esbuild escape hatch.
  *
  * Nothing here is required to read the page: it is a static document, and every section renders
  * without JavaScript.
@@ -15,13 +15,8 @@
   // login page before anything else runs — this fires in milliseconds, where the same redirect
   // inside the app would cost a multi-megabyte bundle download first.
   //
-  // The flag is a hint, never auth state: it is read for this one decision and nothing else, so its
-  // worst failure (cleared storage, a shared machine) is one extra page. Crawlers never have it,
-  // so indexing is unaffected.
-  //
-  // Only the promo page skips ahead. The vertical pages (/aircraft, /car, ...) share this script
-  // but are landing pages someone chose to open — from a search result, or from a link on this
-  // site — and bouncing a signed-in reader to /login would make every one of those links a dead end.
+  // Only the promo homepage skips ahead. The vertical pages (/aircraft, /car, ...) share this
+  // script but are landing pages someone chose to open directly.
   const isPromoPage = location.pathname === '/' || location.pathname === '/index.html';
   try {
     if (isPromoPage && localStorage.getItem('squawkit.hasSignedIn') === '1') {
@@ -60,15 +55,102 @@
     });
 
     // The sheet is a mobile-only affordance; leaving it open across the breakpoint strands it.
-    const wide = window.matchMedia('(min-width: 861px)');
+    const wide = window.matchMedia('(min-width: 781px)');
     wide.addEventListener('change', function (event) {
       if (event.matches) setOpen(false);
     });
   }
 
-  // --- feature stepper ----------------------------------------------------
-  // Six features share one preview panel. The markup works as a plain list with every description
-  // open; this collapses it to one open step at a time and swaps the pane to match.
+  // --- sticky header elevation --------------------------------------------
+  const header = document.getElementById('site-header');
+  if (header) {
+    const syncHeader = function () {
+      header.classList.toggle('is-scrolled', window.scrollY > 24);
+    };
+    syncHeader();
+    window.addEventListener('scroll', syncHeader, { passive: true });
+  }
+
+  // --- scroll-linked GPU parallax (desktop + mobile) ----------------------
+  // Moves oversized [data-parallax] layers via CSS custom property --py inside overflow:clip
+  // containers. Uses IntersectionObserver so off-screen sections cost zero work, reduces travel
+  // on narrow touch screens, and disables cleanly when prefers-reduced-motion is active.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const parallaxEls = Array.from(document.querySelectorAll('[data-parallax]')).filter(
+    function (el) { return el instanceof HTMLElement; }
+  );
+
+  if (parallaxEls.length > 0 && !reducedMotion.matches) {
+    /** @type {Set<HTMLElement>} */
+    const visible = new Set();
+    let rafId = 0;
+
+    const updateParallax = function () {
+      rafId = 0;
+      const vh = Math.min(window.innerHeight || 800, 1100);
+      const mobileScale = window.innerWidth <= 720 ? 0.55 : 1;
+
+      visible.forEach(function (el) {
+        const host = el.parentElement;
+        if (!host) return;
+        const speed = parseFloat(el.getAttribute('data-parallax') || '0.25');
+        const rect = host.getBoundingClientRect();
+        // Normalized progress around viewport center (-1..+1)
+        const progress = ((rect.top + rect.height * 0.5) - vh * 0.5) / (vh + rect.height);
+        const maxShift = Math.min(rect.height * 0.22, 140) * mobileScale;
+        const offset = Math.max(-maxShift, Math.min(maxShift, progress * speed * vh * 0.55 * mobileScale));
+        el.style.setProperty('--py', offset.toFixed(2) + 'px');
+      });
+    };
+
+    const scheduleParallax = function () {
+      if (!rafId) rafId = window.requestAnimationFrame(updateParallax);
+    };
+
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (!(entry.target instanceof HTMLElement)) return;
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        });
+        scheduleParallax();
+      }, { rootMargin: '120px 0px' });
+
+      parallaxEls.forEach(function (el) {
+        if (el instanceof HTMLElement) io.observe(el);
+      });
+    } else {
+      parallaxEls.forEach(function (el) {
+        if (el instanceof HTMLElement) visible.add(el);
+      });
+    }
+
+    window.addEventListener('scroll', scheduleParallax, { passive: true });
+    window.addEventListener('resize', scheduleParallax, { passive: true });
+    scheduleParallax();
+  }
+
+  // --- scroll reveals -----------------------------------------------------
+  const revealEls = Array.from(document.querySelectorAll('.reveal')).filter(
+    function (el) { return el instanceof HTMLElement; }
+  );
+
+  if (revealEls.length > 0 && !reducedMotion.matches && 'IntersectionObserver' in window) {
+    document.documentElement.classList.add('js-reveal');
+    const revealIo = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-in');
+          revealIo.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.14, rootMargin: '0px 0px -40px 0px' });
+
+    revealEls.forEach(function (el) { revealIo.observe(el); });
+  }
+
+  // --- feature stepper (used by legacy/vertical pages when present) -------
   const stepper = document.getElementById('stepper');
 
   if (stepper) {
@@ -96,9 +178,6 @@
       if (counter) counter.textContent = pad(active + 1) + ' / ' + pad(steps.length);
     };
 
-    // Switching steps must not change the section's height, so the open description always takes
-    // the height of the tallest one. Descriptions wrap differently at every width, hence measured
-    // rather than fixed, and measured again whenever the column is resized.
     const reserve = function () {
       let tallest = 0;
       stepper.querySelectorAll('.step-body p').forEach(function (p) {
