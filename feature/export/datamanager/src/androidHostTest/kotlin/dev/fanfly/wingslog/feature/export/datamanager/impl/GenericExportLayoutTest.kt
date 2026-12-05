@@ -9,9 +9,12 @@ import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
+import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.Thing
 import dev.fanfly.wingslog.thing.ThingTemplate
 import kotlinx.coroutines.test.runTest
@@ -45,6 +48,8 @@ class GenericExportLayoutTest {
     thing: Thing,
     template: ThingTemplate,
     logs: List<MaintenanceLog> = emptyList(),
+    manualReadings: List<ManualMeterReading> = emptyList(),
+    squawks: List<Squawk> = emptyList(),
   ): Map<String, String> {
     val bundle = ThingBundle(
       thing = ThingInflater.inflate(thing, template),
@@ -52,10 +57,11 @@ class GenericExportLayoutTest {
       tasks = emptyList(),
       dueByTaskId = emptyMap(),
       lastCompliedByTaskId = emptyMap(),
-      squawks = emptyList(),
+      squawks = squawks,
       tasksById = emptyMap(),
-      squawksById = emptyMap(),
+      squawksById = squawks.associateBy { it.id },
       techniciansById = emptyMap(),
+      manualReadings = manualReadings,
     )
     return LogbookExportArchiveBuilder(
       templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
@@ -330,6 +336,92 @@ class GenericExportLayoutTest {
       ),
     )
     assertThat(folder(noMake, AirplaneTemplate.TEMPLATE)).doesNotContain("__")
+  }
+
+  @Test
+  fun genericInfoAndPdfSummaryPreserveMultiMeterFallbackManualReadingsAndExtraKeys() = runTest {
+    val bike = Thing(
+      id = "bike-1",
+      name = "Trek Checkpoint",
+      components = listOf(
+        Component(slot_key = "drivetrain", make = "SRAM"),
+        Component(slot_key = "wheel", make = "Bontrager"),
+      ),
+    )
+    val log1 = MaintenanceLog(
+      id = "b-1",
+      timestamp = com.squareup.wire.Instant.parse("2026-05-01T00:00:00Z"),
+      readings_saved_at = com.squareup.wire.Instant.parse("2026-05-01T10:00:00Z"),
+      readings = listOf(
+        MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1200.0),
+        MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 85.5),
+        MeterReading(meter_key = "cadence_hours", value_ = 40.0),
+      ),
+      work_description = "Chain wax",
+    )
+    // Latest log omits ride_hours.
+    val log2 = MaintenanceLog(
+      id = "b-2",
+      timestamp = com.squareup.wire.Instant.parse("2026-05-15T00:00:00Z"),
+      readings_saved_at = com.squareup.wire.Instant.parse("2026-05-15T14:00:00Z"),
+      readings = listOf(
+        MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1350.0),
+      ),
+      work_description = "Tubeless refresh",
+    )
+    val manual = ManualMeterReading(
+      reading = MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 94.0),
+      set_at = com.squareup.wire.Instant.parse("2026-05-19T09:00:00Z"),
+    )
+    val openIssue = Squawk(id = "bsq-1", title = "Rotor rub")
+
+    val allEntries = entries(
+      thing = bike,
+      template = CanonicalTemplates.BIKE,
+      logs = listOf(log1, log2),
+      manualReadings = listOf(manual),
+      squawks = listOf(openIssue),
+    )
+    val infoCsv = allEntries.entries.first { it.key.endsWith("00_Bike_Info.csv") }.value
+    val logsCsv = allEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+    val pdfText = allEntries.entries.first { it.key.endsWith(".pdf") }.value
+
+    assertThat(infoCsv).contains("Current Distance,1350 mi")
+    assertThat(infoCsv).contains("Current Ride Hours,\"94.0 hrs (manual, 2026-05-19)\"")
+    assertThat(infoCsv).contains("Current Cadence Hours,40.0 hrs")
+
+    assertThat(logsCsv).contains("Cadence Hours (hrs)")
+    assertThat(logsCsv).contains("40.0 hrs")
+
+    assertThat(pdfText).contains("(Summary)")
+    assertThat(pdfText).contains("(Parts)")
+    assertThat(pdfText).contains("(2)")
+    assertThat(pdfText).contains("(Current Distance)")
+    assertThat(pdfText).contains("(1350 mi)")
+    assertThat(pdfText).contains("(Current Ride Hours)")
+    assertThat(pdfText).contains("(94.0 hrs \\(manual, 2026-05-19\\))")
+    assertThat(pdfText).contains("(Current Cadence Hours)")
+    assertThat(pdfText).contains("(40.0 hrs)")
+    assertThat(pdfText).contains("(Total Service Records)")
+    assertThat(pdfText).contains("(Total Issues)")
+    assertThat(pdfText).contains("(Open Issues)")
+  }
+
+  @Test
+  fun homePdfSummaryShowsTotalsWithoutMetersOrComponents() = runTest {
+    val homePdf = entries(
+      thing = home(),
+      template = CanonicalTemplates.HOME,
+      logs = listOf(MaintenanceLog(id = "h-1", work_description = "Gutters")),
+      squawks = listOf(Squawk(id = "hs-1", title = "Deck bolt")),
+    ).entries.first { it.key.endsWith(".pdf") }.value
+
+    assertThat(homePdf).contains("(Summary)")
+    assertThat(homePdf).contains("(Total Work Logs)")
+    assertThat(homePdf).contains("(Total Attention Items)")
+    assertThat(homePdf).contains("(Open Attention Items)")
+    assertThat(homePdf).doesNotContain("(Parts)")
+    assertThat(homePdf).doesNotContain("(Current ")
   }
 
 }
