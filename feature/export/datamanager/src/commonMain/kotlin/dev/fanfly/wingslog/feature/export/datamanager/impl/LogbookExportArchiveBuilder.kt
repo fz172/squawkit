@@ -373,10 +373,8 @@ class LogbookExportArchiveBuilder(
     val openSquawks = bundle.squawks.count { it.statusLabel() == "Open" }
     return buildList {
       add(listOf("Field", "Value"))
-      add(listOf("Tail Number", thing.specValue(SpecKeys.TAIL_NUMBER)))
-      add(listOf("Make", thing.specValue(SpecKeys.MAKE)))
-      add(listOf("Model", thing.specValue(SpecKeys.MODEL)))
-      add(listOf("Serial Number", thing.specValue(SpecKeys.SERIAL)))
+      thing.airplaneIdentityFields()
+        .forEach { (label, value) -> add(listOf(label, value)) }
       add(
         listOf(
           "Engines",
@@ -402,6 +400,8 @@ class LogbookExportArchiveBuilder(
       add(listOf("Export Generated", generatedAt.exportTimestamp(timeZone)))
       add(listOf("Export Period", request.dateRange.label()))
       add(listOf("Export App Version", appVersion))
+      thing.exportTemplateMetadataRows()
+        .forEach { (label, value) -> add(listOf(label, value)) }
     }
   }
 
@@ -1105,33 +1105,32 @@ class LogbookExportArchiveBuilder(
       return genericPdfDocument(export, request, generatedAt, timeZone)
     }
     return ThingPdfDocument(
-      title = listOf(
-        thing.specValue(SpecKeys.MAKE),
-        thing.specValue(SpecKeys.MODEL),
-        thing.specValue(SpecKeys.TAIL_NUMBER)
-      )
-        .filter { it.isNotBlank() }
-        .joinToString(separator = " ")
-        .ifBlank { thing.id.ifBlank { "Aircraft Export" } },
-      subtitle = "SquawkIt logbook export PDF",
+      title = thing.exportPdfTitle("Aircraft Export"),
+      subtitle = thing.exportPdfSubtitle("SquawkIt logbook export PDF"),
       summarySections = buildList {
         add(
           PdfSummarySection(
             title = "Export",
             cards = listOf(
               PdfSummaryCard(
-                rows = listOf(
-                  PdfSummaryRow(
-                    "Generated",
-                    generatedAt.exportTimestamp(timeZone)
-                  ),
-                  PdfSummaryRow("Period", request.dateRange.label()),
-                  PdfSummaryRow("App Version", appVersion),
-                  PdfSummaryRow(
-                    "Attachment Notes",
-                    export.attachments.notes.joinToString(separator = "\n")
-                      .ifBlank { "None" }),
-                )
+                rows = buildList {
+                  add(
+                    PdfSummaryRow(
+                      "Generated",
+                      generatedAt.exportTimestamp(timeZone)
+                    )
+                  )
+                  add(PdfSummaryRow("Period", request.dateRange.label()))
+                  add(PdfSummaryRow("App Version", appVersion))
+                  thing.exportTemplateMetadataRows()
+                    .forEach { (label, value) -> add(PdfSummaryRow(label, value)) }
+                  add(
+                    PdfSummaryRow(
+                      "Attachment Notes",
+                      export.attachments.notes.joinToString(separator = "\n")
+                        .ifBlank { "None" }),
+                  )
+                }
               )
             ),
           )
@@ -1141,18 +1140,8 @@ class LogbookExportArchiveBuilder(
             title = "Aircraft",
             cards = listOf(
               PdfSummaryCard(
-                rows = listOf(
-                  PdfSummaryRow(
-                    "Tail Number",
-                    thing.specValue(SpecKeys.TAIL_NUMBER)
-                      .ifBlank { thing.id }),
-                  PdfSummaryRow("Make", thing.specValue(SpecKeys.MAKE)),
-                  PdfSummaryRow("Model", thing.specValue(SpecKeys.MODEL)),
-                  PdfSummaryRow(
-                    "Serial Number",
-                    thing.specValue(SpecKeys.SERIAL)
-                  ),
-                )
+                rows = thing.airplaneIdentityFields(tailFallback = thing.id)
+                  .map { (label, value) -> PdfSummaryRow(label, value) },
               )
             ),
           )
@@ -1308,37 +1297,35 @@ class LogbookExportArchiveBuilder(
       lexicon.thing ?: GenericLexicon.LEXICON.thing!!
     )
     return ThingPdfDocument(
-      title = thing.name
-        .ifBlank {
-          template?.spec_fields.orEmpty()
-            .firstNotNullOfOrNull { f ->
-              thing.specValue(f.key)
-                .takeIf { it.isNotBlank() }
-            }
-            .orEmpty()
-        }
-        .ifBlank { thing.id }
-        .ifBlank { "$thingWord Export" },
-      subtitle = "SquawkIt ${LexiconFormatter.lowerFirst(thingWord)} export PDF",
+      title = thing.exportPdfTitle("$thingWord Export"),
+      subtitle = thing.exportPdfSubtitle(
+        "SquawkIt ${LexiconFormatter.lowerFirst(thingWord)} export PDF"
+      ),
       summarySections = buildList {
         add(
           PdfSummarySection(
             title = "Export",
             cards = listOf(
               PdfSummaryCard(
-                rows = listOf(
-                  PdfSummaryRow(
-                    "Generated",
-                    generatedAt.exportTimestamp(timeZone)
-                  ),
-                  PdfSummaryRow("Period", request.dateRange.label()),
-                  PdfSummaryRow("App Version", appVersion),
-                  PdfSummaryRow(
-                    "Attachment Notes",
-                    export.attachments.notes.joinToString(separator = "\n")
-                      .ifBlank { "None" },
-                  ),
-                )
+                rows = buildList {
+                  add(
+                    PdfSummaryRow(
+                      "Generated",
+                      generatedAt.exportTimestamp(timeZone)
+                    )
+                  )
+                  add(PdfSummaryRow("Period", request.dateRange.label()))
+                  add(PdfSummaryRow("App Version", appVersion))
+                  thing.exportTemplateMetadataRows()
+                    .forEach { (label, value) -> add(PdfSummaryRow(label, value)) }
+                  add(
+                    PdfSummaryRow(
+                      "Attachment Notes",
+                      export.attachments.notes.joinToString(separator = "\n")
+                        .ifBlank { "None" },
+                    )
+                  )
+                }
               )
             ),
           )
@@ -1448,7 +1435,6 @@ class LogbookExportArchiveBuilder(
             PdfSummaryCard(
               title = technician.name.ifBlank { "Unnamed" },
               rows = listOfNotNull(
-                PdfSummaryRow("Name", technician.name),
                 technician.certTypeLabel()
                   .takeIf { it.isNotBlank() }
                   ?.let { PdfSummaryRow("Certifications", it) },
@@ -1615,7 +1601,8 @@ class LogbookExportArchiveBuilder(
    * different labels, and keeps the row.
    *
    * Declared fields keep their blank cells — a column that exists and is empty is information —
-   * while an unnamed custom field is dropped, since it has no label to print it under.
+   * while an unnamed custom field with a non-blank value exports under `"Detail N"` (#1472) and a
+   * row that is blank in both label and value is dropped.
    */
   private fun Thing.exportIdentityFields(nameFallback: String = ""): List<FieldValue> {
     val declared = template?.spec_fields.orEmpty()
@@ -1629,13 +1616,62 @@ class LogbookExportArchiveBuilder(
       declared.forEach { field ->
         add(FieldValue(field.label.ifBlank { field.key }, specValue(field.key)))
       }
-      customSpecs().forEach { spec ->
-        spec.label.trim()
-          .takeIf { it.isNotEmpty() }
-          ?.let { add(FieldValue(it, spec.value_)) }
-      }
+      addAll(customExportFields())
     }
   }
+
+  private fun Thing.airplaneIdentityFields(tailFallback: String = ""): List<FieldValue> {
+    val tailNumber = specValue(SpecKeys.TAIL_NUMBER)
+    val trimmedName = name.trim()
+    return buildList {
+      if (trimmedName.isNotBlank() && !trimmedName.equals(tailNumber.trim(), ignoreCase = true)) {
+        add(FieldValue("Name", trimmedName))
+      }
+      add(FieldValue("Tail Number", tailNumber.ifBlank { tailFallback }))
+      add(FieldValue("Make", specValue(SpecKeys.MAKE)))
+      add(FieldValue("Model", specValue(SpecKeys.MODEL)))
+      add(FieldValue("Serial Number", specValue(SpecKeys.SERIAL)))
+      addAll(customExportFields())
+    }
+  }
+
+  private fun Thing.customExportFields(): List<FieldValue> =
+    customSpecs().mapIndexedNotNull { index, spec ->
+      val label = spec.label.trim()
+      if (label.isEmpty() && spec.value_.isBlank()) return@mapIndexedNotNull null
+      val resolvedLabel = label.ifEmpty {
+        val number = spec.key.removePrefix(SpecKeys.CUSTOM_PREFIX).toIntOrNull()
+        "Detail ${number ?: (index + 1)}"
+      }
+      FieldValue(resolvedLabel, spec.value_)
+    }
+
+  private fun Thing.exportTemplateMetadataRows(): List<FieldValue> {
+    val resolved = templateOf()
+    val category = resolved.display_name.ifBlank { resolved.id }
+    val versionLabel = buildString {
+      if (resolved.id.isNotBlank()) append(resolved.id)
+      if (resolved.version > 0) {
+        if (isNotEmpty()) append(' ')
+        append('v')
+        append(resolved.version)
+      }
+    }
+    return buildList {
+      if (category.isNotBlank()) add(FieldValue("Category", category))
+      if (versionLabel.isNotBlank()) add(FieldValue("Template Version", versionLabel))
+    }
+  }
+
+  private fun Thing.exportPdfTitle(fallback: String): String =
+    displayLabel(templateOf())
+      .ifBlank { id }
+      .ifBlank { fallback }
+
+  private fun Thing.exportPdfSubtitle(baseSubtitle: String): String =
+    listOf(displaySubtitle(templateOf()), baseSubtitle)
+      .filter { it.isNotBlank() }
+      .joinToString(" · ")
 
   private fun genericInfoRows(
     bundle: ThingBundle,
@@ -1677,6 +1713,8 @@ class LogbookExportArchiveBuilder(
       add(listOf("Export Generated", generatedAt.exportTimestamp(timeZone)))
       add(listOf("Export Period", request.dateRange.label()))
       add(listOf("Export App Version", appVersion))
+      thing.exportTemplateMetadataRows()
+        .forEach { (label, value) -> add(listOf(label, value)) }
     }
   }
 

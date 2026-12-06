@@ -245,24 +245,31 @@ class GenericExportLayoutTest {
 
   @Test
   fun theUsersOwnFieldsAreExportedUnderTheirOwnLabels() = runTest {
-    // A value the user can type and never see again is half a feature (#781). The template
-    // declares none of these, so walking spec_fields alone would drop them.
+    // A value the user can type and never see again is half a feature (#781). Unnamed custom specs
+    // with a non-blank value export under a fallback label (#1472), while completely blank rows are
+    // dropped.
     val thing = Thing(
       id = "custom-1",
       spec = listOf(
         Spec(key = "name", value_ = "Espresso Machine"),
         Spec(key = "custom_1", value_ = "7 Grains", label = "Water Hardness"),
-        // No label: nothing to print it under, so it is dropped rather than headed by a blank.
-        Spec(key = "custom_2", value_ = "Orphan"),
+        Spec(key = "custom_2", value_ = "Orphan", label = " "),
+        Spec(key = "custom_3", value_ = " ", label = " "),
       ),
     )
 
-    val csv = entries(thing, CanonicalTemplates.CUSTOM)
-      .entries.first { it.key.endsWith("_Info.csv") }.value
+    val allEntries = entries(thing, CanonicalTemplates.CUSTOM)
+    val csv = allEntries.entries.first { it.key.endsWith("_Info.csv") }.value
+    val pdfText = allEntries.entries.first { it.key.endsWith(".pdf") }.value
 
-    assertThat(csv).contains("Water Hardness")
-    assertThat(csv).contains("7 Grains")
-    assertThat(csv).doesNotContain("Orphan")
+    assertThat(csv).contains("Water Hardness,7 Grains")
+    assertThat(csv).contains("Detail 2,Orphan")
+    assertThat(csv).doesNotContain("Detail 3")
+    assertThat(pdfText).contains("(Water Hardness)")
+    assertThat(pdfText).contains("(7 Grains)")
+    assertThat(pdfText).contains("(Detail 2)")
+    assertThat(pdfText).contains("(Orphan)")
+    assertThat(pdfText).doesNotContain("(Detail 3)")
     // One Name row, not two: custom names itself through a declared field, so the Thing's own
     // name row would print the same string again.
     assertThat(
@@ -1280,6 +1287,68 @@ class GenericExportLayoutTest {
       assertThat(
         bikeWithCert.entries.first { it.key.endsWith("20_People.csv") }.value
       ).contains("Name,Cert Type,Cert #,Cert Expiration")
+    }
+
+  @Test
+  fun genericExportsIncludeTemplateMetadataAlignedPdfTitleAndDeduplicatedPersonCards() =
+    runTest {
+      val aseMechanic = Technician(
+        id = "tech-ase",
+        name = "Alex Rivera",
+        certifications = listOf(Certification(type = "ase", number = "ASE-77")),
+      )
+      val plainShop = Technician(id = "tech-shop", name = "Corner Garage")
+      val carRaw = rawEntries(
+        thing = car(),
+        template = CanonicalTemplates.AUTOMOTIVE,
+        logs = listOf(MaintenanceLog(id = "cl-1", technician_id = aseMechanic.id)),
+        techniciansById = mapOf(
+          aseMechanic.id to aseMechanic,
+          plainShop.id to plainShop,
+        ),
+      )
+      val carInfoCsv =
+        carRaw.entries.first { it.key.endsWith("00_Vehicle_Info.csv") }.value.decodeToString()
+      val carPdfText = carRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+      assertThat(carInfoCsv).contains("Category,Automotive")
+      assertThat(carInfoCsv).contains(
+        "Template Version,automotive v${CanonicalTemplates.AUTOMOTIVE.version}"
+      )
+      assertThat(carPdfText).contains("(Honda Civic)")
+      assertThat(carPdfText).contains("(1LGBH41JXMN491470 \\267 SquawkIt vehicle export PDF)")
+      assertThat(carPdfText).contains("(Category)")
+      assertThat(carPdfText).contains("(Automotive)")
+      assertThat(carPdfText).contains("(Template Version)")
+      assertThat(carPdfText).contains("(automotive v${CanonicalTemplates.AUTOMOTIVE.version})")
+
+      // Technician cards use the person's name as the card title without duplicating a Name row.
+      val mechanicsSection = carPdfText.substringAfter("(Mechanics) Tj")
+      assertThat(mechanicsSection).contains("(Alex Rivera)")
+      assertThat(mechanicsSection).contains("(Corner Garage)")
+      assertThat(mechanicsSection).contains("(ASE Certified)")
+      assertThat(mechanicsSection).doesNotContain("(Name)")
+
+      // Custom preset carries Category / Template Version across CSV, XLSX, and PDF.
+      val customRaw = rawEntries(
+        thing = Thing(id = "custom-meta", spec = listOf(Spec(key = "name", value_ = "Roaster"))),
+        template = CanonicalTemplates.CUSTOM,
+      )
+      val customInfoCsv =
+        customRaw.entries.first { it.key.endsWith("00_Thing_Info.csv") }.value.decodeToString()
+      val customWorkbook = readZipEntries(
+        customRaw.entries.first { it.key.endsWith(".xlsx") }.value
+      )
+      val customPdfText = customRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+      assertThat(customInfoCsv).contains("Category,Custom")
+      assertThat(customInfoCsv).contains(
+        "Template Version,custom v${CanonicalTemplates.CUSTOM.version}"
+      )
+      val workbookText = customWorkbook.values.joinToString("\n")
+      assertThat(workbookText).contains("Category")
+      assertThat(workbookText).contains("custom v${CanonicalTemplates.CUSTOM.version}")
+      assertThat(customPdfText).contains("(Custom)")
+      assertThat(customPdfText).contains("(custom v${CanonicalTemplates.CUSTOM.version})")
     }
 
 }
