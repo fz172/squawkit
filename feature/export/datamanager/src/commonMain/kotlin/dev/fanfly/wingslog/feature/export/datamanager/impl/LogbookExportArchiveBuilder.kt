@@ -1379,27 +1379,31 @@ class LogbookExportArchiveBuilder(
             ),
           )
         )
-        // Whatever the template declares, walked as a tree. A home declares no slots and gets no
-        // section at all, rather than an empty "Engines" heading.
-        val componentCards = template?.component_slots.orEmpty()
-          .flatMap { slot ->
-            thing.allComponentsInSlot(slot.slot_key)
-              .mapIndexed { index, component ->
-                PdfSummaryCard(
-                  title = slot.label.ifBlank { slot.slot_key }
-                    .let { if (index == 0) it else "$it ${index + 1}" },
-                  // What the slot asks for, not all three. A tyre declares make and model and
-                  // deliberately no serial — nobody transcribes a DOT code off a sidewall — so a
-                  // Serial row on every wheel was a row that could only ever be blank.
-                  rows = slot.declaredFields()
-                    .map { field ->
-                      PdfSummaryRow(
-                        field.exportLabel(),
-                        component.valueOf(field)
-                      )
-                    },
-                )
-              }
+        // Whatever the template declares, walked recursively with slot metadata and spec fields.
+        val componentCards = collectExportComponents(thing, template)
+          .map { entry ->
+            PdfSummaryCard(
+              title = entry.cardTitle,
+              rows = buildList {
+                if (entry.parentPathLabel.isNotBlank()) {
+                  add(PdfSummaryRow("Parent", entry.parentPathLabel))
+                }
+                // What the slot asks for, not all three. A tyre declares make and model and
+                // deliberately no serial — nobody transcribes a DOT code off a sidewall — so a
+                // Serial row on every wheel was a row that could only ever be blank.
+                entry.declaredFields.forEach { field ->
+                  add(
+                    PdfSummaryRow(
+                      field.exportLabel(),
+                      entry.component.valueOf(field),
+                    )
+                  )
+                }
+                entry.specFields.forEach { spec ->
+                  add(PdfSummaryRow(spec.label, spec.value))
+                }
+              },
+            )
           }
         if (componentCards.isNotEmpty()) {
           add(PdfSummarySection(title = "Components", cards = componentCards))
@@ -1459,17 +1463,6 @@ class LogbookExportArchiveBuilder(
     return this?.let { search(it.component_slots) }
   }
 
-  /** Empty `spec_keys` means all three, so a preset that has not thought about it is unchanged. */
-  private fun ComponentSlot.declaredFields(): List<ComponentField> =
-    if (spec_keys.isEmpty()) ComponentField.entries
-    else ComponentField.entries.filter { it.key in spec_keys }
-
-  private fun ComponentField.exportLabel(): String = when (this) {
-    ComponentField.MAKE -> "Make"
-    ComponentField.MODEL -> "Model"
-    ComponentField.SERIAL -> "Serial"
-  }
-
   /* -- EXPORT_LAYOUT_GENERIC ------------------------------------------------------------------ */
 
   /**
@@ -1517,41 +1510,62 @@ class LogbookExportArchiveBuilder(
       LexiconFormatter.titleCasePlural(
         lexicon.technician ?: GenericLexicon.LEXICON.technician!!
       )
-    return listOf(
-      LogbookExportTable(
-        csvPath = "00_${thingWord.fileToken()}_Info.csv",
-        sheetName = "00 $thingWord Info",
-        rows = genericInfoRows(
-          bundle,
-          request,
-          currentReadings,
-          generatedAt,
-          timeZone
-        ),
-        includeInPdf = false,
-      ),
-      LogbookExportTable(
-        csvPath = "01_${logWord.fileToken()}.csv",
-        sheetName = "01 $logWord",
-        rows = genericLogRows(bundle, attachments, currentReadings, timeZone),
-      ),
-      LogbookExportTable(
-        csvPath = "10_${taskWord.fileToken()}.csv",
-        sheetName = "10 $taskWord",
-        rows = complianceRows(bundle, timeZone),
-      ),
-      LogbookExportTable(
-        csvPath = "11_${squawkWord.fileToken()}.csv",
-        sheetName = "11 $squawkWord",
-        rows = squawkRows(bundle, timeZone),
-      ),
-      LogbookExportTable(
-        csvPath = "20_${personWord.fileToken()}.csv",
-        sheetName = "20 $personWord",
-        rows = technicianRows(bundle, timeZone),
-        includeInPdf = false,
-      ),
-    )
+    val exportComponents = collectExportComponents(bundle.thing, bundle.thing.template)
+    return buildList {
+      add(
+        LogbookExportTable(
+          csvPath = "00_${thingWord.fileToken()}_Info.csv",
+          sheetName = "00 $thingWord Info",
+          rows = genericInfoRows(
+            bundle,
+            request,
+            currentReadings,
+            generatedAt,
+            timeZone
+          ),
+          includeInPdf = false,
+        )
+      )
+      if (exportComponents.isNotEmpty()) {
+        add(
+          LogbookExportTable(
+            csvPath = "00b_Components.csv",
+            sheetName = "00b Components",
+            rows = genericComponentTableRows(exportComponents),
+            includeInPdf = false,
+          )
+        )
+      }
+      add(
+        LogbookExportTable(
+          csvPath = "01_${logWord.fileToken()}.csv",
+          sheetName = "01 $logWord",
+          rows = genericLogRows(bundle, attachments, currentReadings, timeZone),
+        )
+      )
+      add(
+        LogbookExportTable(
+          csvPath = "10_${taskWord.fileToken()}.csv",
+          sheetName = "10 $taskWord",
+          rows = complianceRows(bundle, timeZone),
+        )
+      )
+      add(
+        LogbookExportTable(
+          csvPath = "11_${squawkWord.fileToken()}.csv",
+          sheetName = "11 $squawkWord",
+          rows = squawkRows(bundle, timeZone),
+        )
+      )
+      add(
+        LogbookExportTable(
+          csvPath = "20_${personWord.fileToken()}.csv",
+          sheetName = "20 $personWord",
+          rows = technicianRows(bundle, timeZone),
+          includeInPdf = false,
+        )
+      )
+    }
   }
 
   /**
