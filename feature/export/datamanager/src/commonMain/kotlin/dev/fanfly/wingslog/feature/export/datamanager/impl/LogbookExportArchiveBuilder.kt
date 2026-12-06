@@ -6,6 +6,7 @@ import dev.fanfly.wingslog.core.file.ZipEntryPayload
 import dev.fanfly.wingslog.core.model.id.value
 import dev.fanfly.wingslog.core.model.technician.resolvedCertifications
 import dev.fanfly.wingslog.core.template.ComponentField
+import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.core.template.FieldValue
 import dev.fanfly.wingslog.core.template.GenericLexicon
 import dev.fanfly.wingslog.core.template.LexiconFormatter
@@ -16,6 +17,7 @@ import dev.fanfly.wingslog.core.template.TemplateRegistry
 import dev.fanfly.wingslog.core.template.allComponentsInSlot
 import dev.fanfly.wingslog.core.template.childInSlot
 import dev.fanfly.wingslog.core.template.childrenInSlot
+import dev.fanfly.wingslog.core.template.currentReadingStates
 import dev.fanfly.wingslog.core.template.customSpecs
 import dev.fanfly.wingslog.core.template.displayLabel
 import dev.fanfly.wingslog.core.template.displaySubtitle
@@ -332,9 +334,7 @@ class LogbookExportArchiveBuilder(
   ): List<List<String>> {
     val thing = bundle.thing
     val openSquawks = bundle.squawks.count { it.statusLabel() == "Open" }
-    val latestLog = bundle.logs.maxByOrNull {
-      it.timestamp?.getEpochSecond() ?: Long.MIN_VALUE
-    }
+    val currentByKey = bundle.resolvedCurrentReadings(timeZone)
     val engineTimeLabel =
       if (thing.allComponentsInSlot(SlotKeys.ENGINE).size <= 1) "Current Engine Time"
       else "Current Engine 1 Time"
@@ -344,43 +344,61 @@ class LogbookExportArchiveBuilder(
       } else {
         "Current Propeller 1 Time"
       }
-    return listOf(
-      listOf("Field", "Value"),
-      listOf("Tail Number", thing.specValue(SpecKeys.TAIL_NUMBER)),
-      listOf("Make", thing.specValue(SpecKeys.MAKE)),
-      listOf("Model", thing.specValue(SpecKeys.MODEL)),
-      listOf("Serial Number", thing.specValue(SpecKeys.SERIAL)),
-      listOf(
-        "Engines",
-        thing.allComponentsInSlot(SlotKeys.ENGINE).size.toString()
-      ),
-      listOf(
-        "Propellers",
-        thing.allComponentsInSlot(SlotKeys.PROPELLER).size
-          .toString()
-      ),
-      listOf(
-        "Current Airframe Time",
-        latestLog?.readingFor(MeterKeys.AIRFRAME_HOURS)
-          .formatHours()
-      ),
-      listOf(
-        engineTimeLabel,
-        latestLog?.readingFor(MeterKeys.ENGINE_HOURS)
-          .formatHours()
-      ),
-      listOf(
-        propellerTimeLabel,
-        latestLog?.readingFor(MeterKeys.PROP_HOURS)
-          .formatHours()
-      ),
-      listOf("Total Log Entries", bundle.logs.size.toString()),
-      listOf("Total Squawks", bundle.squawks.size.toString()),
-      listOf("Open Squawks", openSquawks.toString()),
-      listOf("Export Generated", generatedAt.exportTimestamp(timeZone)),
-      listOf("Export Period", request.dateRange.label()),
-      listOf("Export App Version", appVersion),
-    )
+    return buildList {
+      add(listOf("Field", "Value"))
+      add(listOf("Tail Number", thing.specValue(SpecKeys.TAIL_NUMBER)))
+      add(listOf("Make", thing.specValue(SpecKeys.MAKE)))
+      add(listOf("Model", thing.specValue(SpecKeys.MODEL)))
+      add(listOf("Serial Number", thing.specValue(SpecKeys.SERIAL)))
+      add(
+        listOf(
+          "Engines",
+          thing.allComponentsInSlot(SlotKeys.ENGINE).size.toString()
+        )
+      )
+      add(
+        listOf(
+          "Propellers",
+          thing.allComponentsInSlot(SlotKeys.PROPELLER).size
+            .toString()
+        )
+      )
+      add(
+        listOf(
+          "Current Airframe Time",
+          currentByKey[MeterKeys.AIRFRAME_HOURS].formatHoursWithProvenance(),
+        )
+      )
+      add(
+        listOf(
+          engineTimeLabel,
+          currentByKey[MeterKeys.ENGINE_HOURS].formatHoursWithProvenance(),
+        )
+      )
+      add(
+        listOf(
+          propellerTimeLabel,
+          currentByKey[MeterKeys.PROP_HOURS].formatHoursWithProvenance(),
+        )
+      )
+      currentByKey.keys
+        .filter { it !in AIRPLANE_METER_KEYS }
+        .sorted()
+        .forEach { key ->
+          add(
+            listOf(
+              "Current ${key.humanizeMeterKey()}",
+              currentByKey[key].formatMeterWithProvenance(bundle, key),
+            )
+          )
+        }
+      add(listOf("Total Log Entries", bundle.logs.size.toString()))
+      add(listOf("Total Squawks", bundle.squawks.size.toString()))
+      add(listOf("Open Squawks", openSquawks.toString()))
+      add(listOf("Export Generated", generatedAt.exportTimestamp(timeZone)))
+      add(listOf("Export Period", request.dateRange.label()))
+      add(listOf("Export App Version", appVersion))
+    }
   }
 
   private fun airframeRows(
@@ -394,12 +412,14 @@ class LogbookExportArchiveBuilder(
         if (bundle.thing.allComponentsInSlot(SlotKeys.ENGINE).size <= 1) "Engine Time"
         else "Engine 1 Time"
       val showPropTime = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
+      val extraMeterKeys = logs.extraMeterKeys(AIRPLANE_METER_KEYS)
       add(
         buildList {
           add("Date")
           add("Airframe Time")
           add(engineTimeHeader)
           if (showPropTime) add("Prop Time")
+          extraMeterKeys.forEach { key -> add(bundle.extraMeterHeader(key)) }
           addAll(
             listOf(
               "Work Description",
@@ -425,6 +445,9 @@ class LogbookExportArchiveBuilder(
               add(log.readingFor(MeterKeys.ENGINE_HOURS))
               if (showPropTime) add(log.readingFor(MeterKeys.PROP_HOURS))
             },
+            extraMeterCells = extraMeterKeys.map { key ->
+              log.readingFor(key).meterCell(bundle, key)
+            },
             timeZone = timeZone,
           )
         )
@@ -446,12 +469,14 @@ class LogbookExportArchiveBuilder(
       add(listOf("Serial", engine?.serial.orEmpty()))
       add(emptyList())
       val showPropTime = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
+      val extraMeterKeys = logs.extraMeterKeys(AIRPLANE_METER_KEYS)
       add(
         buildList {
           add("Date")
           add("Engine Time")
           add("Airframe Time")
           if (showPropTime) add("Prop Time")
+          extraMeterKeys.forEach { key -> add(bundle.extraMeterHeader(key)) }
           addAll(
             listOf(
               "Work Description",
@@ -476,6 +501,9 @@ class LogbookExportArchiveBuilder(
               add(log.readingFor(MeterKeys.ENGINE_HOURS))
               add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
               if (showPropTime) add(log.readingFor(MeterKeys.PROP_HOURS))
+            },
+            extraMeterCells = extraMeterKeys.map { key ->
+              log.readingFor(key).meterCell(bundle, key)
             },
             timeZone = timeZone,
           )
@@ -515,12 +543,14 @@ class LogbookExportArchiveBuilder(
         }
       add(emptyList())
       val showEngineTime = logs.any { it.readingFor(MeterKeys.ENGINE_HOURS) != null }
+      val extraMeterKeys = logs.extraMeterKeys(AIRPLANE_METER_KEYS)
       add(
         buildList {
           add("Date")
           add("Prop Time")
           add("Airframe Time")
           if (showEngineTime) add("Engine Time")
+          extraMeterKeys.forEach { key -> add(bundle.extraMeterHeader(key)) }
           addAll(
             listOf(
               "Work Description",
@@ -546,6 +576,9 @@ class LogbookExportArchiveBuilder(
               add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
               if (showEngineTime) add(log.readingFor(MeterKeys.ENGINE_HOURS))
             },
+            extraMeterCells = extraMeterKeys.map { key ->
+              log.readingFor(key).meterCell(bundle, key)
+            },
             timeZone = timeZone,
           )
         )
@@ -563,6 +596,7 @@ class LogbookExportArchiveBuilder(
       val showAirframe = logs.any { it.readingFor(MeterKeys.AIRFRAME_HOURS) != null }
       val showEngine = logs.any { it.readingFor(MeterKeys.ENGINE_HOURS) != null }
       val showProp = logs.any { it.readingFor(MeterKeys.PROP_HOURS) != null }
+      val extraMeterKeys = logs.extraMeterKeys(AIRPLANE_METER_KEYS)
       add(
         buildList {
           add("Date")
@@ -571,6 +605,7 @@ class LogbookExportArchiveBuilder(
           if (showAirframe) add("Airframe Time")
           if (showEngine) add("Engine Time")
           if (showProp) add("Prop Time")
+          extraMeterKeys.forEach { key -> add(bundle.extraMeterHeader(key)) }
           addAll(
             listOf(
               "Work Description",
@@ -597,6 +632,9 @@ class LogbookExportArchiveBuilder(
               if (showAirframe) add(log.readingFor(MeterKeys.AIRFRAME_HOURS))
               if (showEngine) add(log.readingFor(MeterKeys.ENGINE_HOURS))
               if (showProp) add(log.readingFor(MeterKeys.PROP_HOURS))
+            },
+            extraMeterCells = extraMeterKeys.map { key ->
+              log.readingFor(key).meterCell(bundle, key)
             },
             timeZone = timeZone,
           )
@@ -905,6 +943,72 @@ class LogbookExportArchiveBuilder(
             ),
           )
         )
+        val currentByKey = export.bundle.resolvedCurrentReadings(timeZone)
+        val openSquawks = export.bundle.squawks.count { it.statusLabel() == "Open" }
+        val engineTimeLabel =
+          if (thing.allComponentsInSlot(SlotKeys.ENGINE).size <= 1) "Current Engine Time"
+          else "Current Engine 1 Time"
+        val propellerTimeLabel =
+          if (thing.allComponentsInSlot(SlotKeys.PROPELLER).size <= 1) {
+            "Current Propeller Time"
+          } else {
+            "Current Propeller 1 Time"
+          }
+        add(
+          PdfSummarySection(
+            title = "Summary",
+            cards = listOf(
+              PdfSummaryCard(
+                rows = buildList {
+                  add(
+                    PdfSummaryRow(
+                      "Engines",
+                      thing.allComponentsInSlot(SlotKeys.ENGINE).size.toString(),
+                    )
+                  )
+                  add(
+                    PdfSummaryRow(
+                      "Propellers",
+                      thing.allComponentsInSlot(SlotKeys.PROPELLER).size.toString(),
+                    )
+                  )
+                  add(
+                    PdfSummaryRow(
+                      "Current Airframe Time",
+                      currentByKey[MeterKeys.AIRFRAME_HOURS].formatHoursWithProvenance(),
+                    )
+                  )
+                  add(
+                    PdfSummaryRow(
+                      engineTimeLabel,
+                      currentByKey[MeterKeys.ENGINE_HOURS].formatHoursWithProvenance(),
+                    )
+                  )
+                  add(
+                    PdfSummaryRow(
+                      propellerTimeLabel,
+                      currentByKey[MeterKeys.PROP_HOURS].formatHoursWithProvenance(),
+                    )
+                  )
+                  currentByKey.keys
+                    .filter { it !in AIRPLANE_METER_KEYS }
+                    .sorted()
+                    .forEach { key ->
+                      add(
+                        PdfSummaryRow(
+                          "Current ${key.humanizeMeterKey()}",
+                          currentByKey[key].formatMeterWithProvenance(export.bundle, key),
+                        )
+                      )
+                    }
+                  add(PdfSummaryRow("Total Log Entries", export.bundle.logs.size.toString()))
+                  add(PdfSummaryRow("Total Squawks", export.bundle.squawks.size.toString()))
+                  add(PdfSummaryRow("Open Squawks", openSquawks.toString()))
+                }
+              )
+            ),
+          )
+        )
         val componentCards = thing.allComponentsInSlot(SlotKeys.ENGINE)
           .flatMapIndexed { index, engine ->
             buildList {
@@ -1064,6 +1168,57 @@ class LogbookExportArchiveBuilder(
                         )
                       )
                     }
+                }
+              )
+            ),
+          )
+        )
+        val currentByKey = bundle.resolvedCurrentReadings(timeZone)
+        val declaredMeterKeys = template?.meters.orEmpty()
+          .map { it.key }
+          .toSet()
+        val logWord = LexiconFormatter.titleCasePlural(
+          lexicon.log ?: GenericLexicon.LEXICON.log!!
+        )
+        val squawkWord = LexiconFormatter.titleCasePlural(
+          lexicon.squawk ?: GenericLexicon.LEXICON.squawk!!
+        )
+        val openSquawks = bundle.squawks.count { it.statusLabel() == "Open" }
+        add(
+          PdfSummarySection(
+            title = "Summary",
+            cards = listOf(
+              PdfSummaryCard(
+                rows = buildList {
+                  if (template?.capabilities?.components == true && thing.components.isNotEmpty()) {
+                    val componentWord = LexiconFormatter.titleCasePlural(
+                      lexicon.component ?: GenericLexicon.LEXICON.component!!
+                    )
+                    add(PdfSummaryRow(componentWord, countComponents(thing.components).toString()))
+                  }
+                  template?.meters.orEmpty()
+                    .forEach { meter ->
+                      add(
+                        PdfSummaryRow(
+                          "Current ${meter.label.ifBlank { meter.key }}",
+                          currentByKey[meter.key].formatMeterWithProvenance(bundle, meter.key),
+                        )
+                      )
+                    }
+                  currentByKey.keys
+                    .filter { it !in declaredMeterKeys }
+                    .sorted()
+                    .forEach { key ->
+                      add(
+                        PdfSummaryRow(
+                          "Current ${key.humanizeMeterKey()}",
+                          currentByKey[key].formatMeterWithProvenance(bundle, key),
+                        )
+                      )
+                    }
+                  add(PdfSummaryRow("Total $logWord", bundle.logs.size.toString()))
+                  add(PdfSummaryRow("Total $squawkWord", bundle.squawks.size.toString()))
+                  add(PdfSummaryRow("Open $squawkWord", openSquawks.toString()))
                 }
               )
             ),
@@ -1285,22 +1440,31 @@ class LogbookExportArchiveBuilder(
     val thing = bundle.thing
     val template = thing.template
     val lexicon = bundle.lexicon()
-    val latestLog = bundle.logs.maxByOrNull {
-      it.timestamp?.getEpochSecond() ?: Long.MIN_VALUE
-    }
+    val currentByKey = bundle.resolvedCurrentReadings(timeZone)
+    val declaredMeters = template?.meters.orEmpty()
+    val declaredKeys = declaredMeters.map { it.key }
+      .toSet()
     return buildList {
       add(listOf("Field", "Value"))
       thing.exportIdentityFields()
         .forEach { (label, value) -> add(listOf(label, value)) }
-      // Only meters the template declares: a home declares none, and a "0.0 hrs" row is exactly
-      // the failure PRD §4.4 warns about.
-      template?.meters.orEmpty()
-        .forEach { meter ->
+      // Only meters the template declares, plus any undeclared/historical keys actually recorded.
+      declaredMeters.forEach { meter ->
+        add(
+          listOf(
+            "Current ${meter.label.ifBlank { meter.key }}",
+            currentByKey[meter.key].formatMeterWithProvenance(bundle, meter.key),
+          )
+        )
+      }
+      currentByKey.keys
+        .filter { it !in declaredKeys }
+        .sorted()
+        .forEach { key ->
           add(
             listOf(
-              "Current ${meter.label.ifBlank { meter.key }}",
-              latestLog?.readingFor(meter.key)
-                .meterCell(bundle, meter.key),
+              "Current ${key.humanizeMeterKey()}",
+              currentByKey[key].formatMeterWithProvenance(bundle, key),
             )
           )
         }
@@ -1344,6 +1508,7 @@ class LogbookExportArchiveBuilder(
       val template = bundle.thing.template
       val lexicon = bundle.lexicon()
       val meters = template?.meters.orEmpty()
+      val extraMeterKeys = bundle.logs.extraMeterKeys(meters.map { it.key }.toSet())
       // Only when a log actually names one: the column is the component's serial, since
       // ComponentType cannot name a part outside aviation.
       val showComponent = bundle.logs.any { it.component_serial.isNotBlank() }
@@ -1365,6 +1530,7 @@ class LogbookExportArchiveBuilder(
         buildList {
           add("Date")
           meters.forEach { add(it.columnHeader()) }
+          extraMeterKeys.forEach { key -> add(bundle.extraMeterHeader(key)) }
           add("Work Description")
           if (showComponent) add("Component Serial")
           add("$taskWord Completed")
@@ -1383,6 +1549,12 @@ class LogbookExportArchiveBuilder(
               add(
                 log.readingFor(meter.key)
                   .meterCell(bundle, meter.key)
+              )
+            }
+            extraMeterKeys.forEach { key ->
+              add(
+                log.readingFor(key)
+                  .meterCell(bundle, key)
               )
             }
             add(log.work_description)
@@ -1424,6 +1596,7 @@ class LogbookExportArchiveBuilder(
     timeZone: TimeZone,
     componentLabel: String? = null,
     componentSerial: String? = null,
+    extraMeterCells: List<String> = emptyList(),
   ): List<String> {
     val technician = log.resolveTechnician(bundle)
     return buildList {
@@ -1431,6 +1604,7 @@ class LogbookExportArchiveBuilder(
       componentLabel?.let(::add)
       componentSerial?.let(::add)
       meterValues.forEach { value -> add(value.formatHours()) }
+      addAll(extraMeterCells)
       add(log.work_description)
       add(log.inspectionTitles(bundle))
       add(log.referenceNumbers(bundle))
@@ -1746,6 +1920,51 @@ class LogbookExportArchiveBuilder(
     }"
   }
 
+  private fun ThingBundle.resolvedCurrentReadings(timeZone: TimeZone): Map<String, CurrentReading> =
+    currentReadings
+      .ifEmpty { currentReadingStates(logs = logs, manual = manualReadings, timeZone = timeZone) }
+      .associateBy { it.meterKey }
+
+  private fun CurrentReading?.formatHoursWithProvenance(): String {
+    val reading = this ?: return ""
+    val formatted = reading.value.formatHours()
+    if (formatted.isEmpty() || !reading.isManual) return formatted
+    val provenance = reading.asOf?.let { "manual, $it" } ?: "manual"
+    return "$formatted ($provenance)"
+  }
+
+  private fun CurrentReading?.formatMeterWithProvenance(
+    bundle: ThingBundle,
+    meterKey: String,
+  ): String {
+    val reading = this ?: return ""
+    val formatted = reading.value.meterCell(bundle, meterKey)
+    if (formatted.isEmpty() || !reading.isManual) return formatted
+    val provenance = reading.asOf?.let { "manual, $it" } ?: "manual"
+    return "$formatted ($provenance)"
+  }
+
+  private fun List<MaintenanceLog>.extraMeterKeys(excludedKeys: Set<String>): List<String> =
+    flatMap { it.readings }
+      .filter { it.value_ > 0.0 && it.meter_key.isNotBlank() && it.meter_key !in excludedKeys }
+      .map { it.meter_key }
+      .distinct()
+      .sorted()
+
+  private fun ThingBundle.extraMeterHeader(meterKey: String): String =
+    "${meterKey.humanizeMeterKey()} (${thing.template.meterUnit(meterKey).lowercase()})"
+
+  private fun String.humanizeMeterKey(): String =
+    split('_', '-')
+      .filter { it.isNotBlank() }
+      .joinToString(" ") { token ->
+        token.replaceFirstChar { ch -> ch.uppercase() }
+      }
+      .ifBlank { this }
+
+  private fun countComponents(components: List<Component>): Int =
+    components.sumOf { 1 + countComponents(it.children) }
+
   private fun Double?.formatHours(): String =
     this?.takeIf { it > 0.0 }
       ?.let { (kotlin.math.round(it * 10.0) / 10.0).toString() }
@@ -1776,5 +1995,10 @@ class LogbookExportArchiveBuilder(
   private companion object {
     /** Separates a person's several credentials inside one cell. */
     const val CERT_SEPARATOR = "; "
+    val AIRPLANE_METER_KEYS = setOf(
+      MeterKeys.AIRFRAME_HOURS,
+      MeterKeys.ENGINE_HOURS,
+      MeterKeys.PROP_HOURS,
+    )
   }
 }

@@ -1,8 +1,10 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
+import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.Technician
 import dev.fanfly.wingslog.thing.Thing
@@ -22,4 +24,8 @@ data class ThingBundle(
   val techniciansById: Map<String, Technician>,
   /** Duration in seconds of every data log, keyed by id, so a DATA_LOG attachment cell can name it. */
   val dataLogDurationsById: Map<String, Int> = emptyMap(),
+  /** Manual dashboard meter readings for this thing (#1468). */
+  val manualReadings: List<ManualMeterReading> = emptyList(),
+  /** Canonical current meter readings computed from full log history + manual readings (#1468). */
+  val currentReadings: List<CurrentReading> = emptyList(),
 )

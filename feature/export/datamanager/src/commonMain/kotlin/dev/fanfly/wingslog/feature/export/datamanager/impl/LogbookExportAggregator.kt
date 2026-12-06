@@ -2,6 +2,7 @@ package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import dev.fanfly.wingslog.core.datetime.toLocalDate
 import dev.fanfly.wingslog.core.model.id.value
+import dev.fanfly.wingslog.core.template.currentReadingStates
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
@@ -125,6 +126,8 @@ class LogbookExportAggregator(
       .filterValues { it != null }
       .mapValues { (_, log) -> log!! }
 
+    val currentReadings = currentReadingStates(allLogs, manualReadings, timeZone)
+
     ThingBundle(
       thing = thing,
       logs = logsInRange,
@@ -139,6 +142,8 @@ class LogbookExportAggregator(
       techniciansById = techniciansById,
       dataLogDurationsById = dataLogsDeferred.await()
         .associate { it.dataLogId.value to it.duration_seconds },
+      manualReadings = manualReadings,
+      currentReadings = currentReadings,
     )
   }
 

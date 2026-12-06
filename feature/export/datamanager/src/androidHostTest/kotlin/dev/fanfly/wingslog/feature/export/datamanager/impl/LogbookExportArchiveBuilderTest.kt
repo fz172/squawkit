@@ -1,6 +1,7 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import com.google.common.truth.Truth.assertThat
+import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.core.template.MeterKeys
 import dev.fanfly.wingslog.core.template.ThingInflater
 import dev.fanfly.wingslog.core.template.canonical.AirplaneTemplate
@@ -20,6 +21,7 @@ import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Squawk
@@ -983,6 +985,87 @@ class LogbookExportArchiveBuilderTest {
     val afHeaderWithout = requireNotNull(entriesWithout["$thingFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
       .lineSequence().first()
     assertThat(afHeaderWithout).doesNotContain("Prop Time")
+  }
+
+  @Test
+  fun buildEntries_usesManualReadingsAndFallbackAcrossLogsAndShowsPdfSummary() = runTest {
+    val logWithPropAndUndeclared = MaintenanceLog(
+      id = "log-1",
+      component_type = ComponentType.COMPONENT_AIRFRAME,
+      timestamp = WireInstant.parse("2026-05-10T00:00:00Z"),
+      readings_saved_at = WireInstant.parse("2026-05-10T10:00:00Z"),
+      readings = listOf(
+        MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1200.0),
+        MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 600.0),
+        MeterReading(meter_key = MeterKeys.PROP_HOURS, value_ = 300.0),
+        MeterReading(meter_key = "tach_hours", value_ = 1180.5),
+      ),
+      work_description = "50-hr inspection",
+    )
+    // Latest log omits prop_hours and records a lower same-day engine time with later saved timestamp.
+    val latestLogOmitsProp = MaintenanceLog(
+      id = "log-2",
+      component_type = ComponentType.COMPONENT_AIRFRAME,
+      timestamp = WireInstant.parse("2026-05-10T00:00:00Z"),
+      readings_saved_at = WireInstant.parse("2026-05-10T16:00:00Z"),
+      readings = listOf(
+        MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1205.5),
+        MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 598.0),
+      ),
+      work_description = "Pitot static check",
+    )
+    val manualAirframe = ManualMeterReading(
+      reading = MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1218.0),
+      set_at = WireInstant.parse("2026-05-18T12:00:00Z"),
+    )
+    val openSq = Squawk(id = "sq-open", title = "Nav light")
+    val closedSq = Squawk(id = "sq-closed", title = "Brake", addressed_by_log_id = "log-1")
+
+    val bundle = thingBundle(
+      logs = listOf(logWithPropAndUndeclared, latestLogOmitsProp),
+      squawks = listOf(openSq, closedSq),
+    ).copy(
+      manualReadings = listOf(manualAirframe),
+    )
+
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val infoCsv = requireNotNull(entries["$thingFolder/csv/00_Thing_Info.csv"]?.bytes?.decodeToString())
+    val airframeCsv = requireNotNull(entries["$thingFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
+    val pdfText = requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+    assertThat(infoCsv).contains("Current Airframe Time,\"1218.0 (manual, 2026-05-18)\"")
+    assertThat(infoCsv).contains("Current Engine Time,598.0")
+    assertThat(infoCsv).contains("Current Propeller Time,300.0")
+    assertThat(infoCsv).contains("Current Tach Hours,1180.5 hrs")
+
+    assertThat(airframeCsv).contains("Tach Hours (hrs)")
+    assertThat(airframeCsv).contains("1180.5 hrs")
+
+    assertThat(pdfText).contains("(Summary)")
+    assertThat(pdfText).contains("(Current Airframe Time)")
+    assertThat(pdfText).contains("(1218.0 \\(manual, 2026-05-18\\))")
+    assertThat(pdfText).contains("(Current Engine Time)")
+    assertThat(pdfText).contains("(598.0)")
+    assertThat(pdfText).contains("(Current Propeller Time)")
+    assertThat(pdfText).contains("(300.0)")
+    assertThat(pdfText).contains("(Current Tach Hours)")
+    assertThat(pdfText).contains("(1180.5 hrs)")
+    assertThat(pdfText).contains("(Total Log Entries)")
+    assertThat(pdfText).contains("(Total Squawks)")
+    assertThat(pdfText).contains("(Open Squawks)")
   }
 
   private fun thingBundle(
