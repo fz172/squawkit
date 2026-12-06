@@ -95,7 +95,9 @@ class MeterReadingsTest {
 
     val current = currentReadings(logs, timeZone = UTC)
 
-    assertThat(current.first { it.meter_key == ODOMETER }.value_).isEqualTo(80000.0)
+    assertThat(current.first { it.meter_key == ODOMETER }.value_).isEqualTo(
+      80000.0
+    )
     // Meters are independent: a key only one log carries still reports that log’s value.
     assertThat(current.first { it.meter_key == MeterKeys.ENGINE_HOURS }.value_)
       .isEqualTo(1041.8)
@@ -105,7 +107,12 @@ class MeterReadingsTest {
   fun aBackdatedLogDoesNotMoveAManualReadingBack() {
     // Set on the dashboard on the 3rd; a log for work done on the 1st is entered the day after.
     val logs = listOf(
-      odometerLog("late", day = MAY_1, value = 1150.0, savedAt = MAY_3.at(hour = 30))
+      odometerLog(
+        "late",
+        day = MAY_1,
+        value = 1150.0,
+        savedAt = MAY_3.at(hour = 30)
+      )
     )
     val manual = listOf(manualOdometer(1200.0, setAt = MAY_3.at(hour = 9)))
 
@@ -135,13 +142,23 @@ class MeterReadingsTest {
     val setAtNine = listOf(manualOdometer(1200.0, setAt = MAY_3.at(hour = 9)))
 
     val logSavedAfter = listOf(
-      odometerLog("l", day = MAY_3, value = 1201.5, savedAt = MAY_3.at(hour = 17))
+      odometerLog(
+        "l",
+        day = MAY_3,
+        value = 1201.5,
+        savedAt = MAY_3.at(hour = 17)
+      )
     )
     assertThat(currentReadings(logSavedAfter, setAtNine, UTC).single().value_)
       .isEqualTo(1201.5)
 
     val logSavedBefore = listOf(
-      odometerLog("l", day = MAY_3, value = 1201.5, savedAt = MAY_3.at(hour = 8))
+      odometerLog(
+        "l",
+        day = MAY_3,
+        value = 1201.5,
+        savedAt = MAY_3.at(hour = 8)
+      )
     )
     assertThat(currentReadings(logSavedBefore, setAtNine, UTC).single().value_)
       .isEqualTo(1200.0)
@@ -150,11 +167,23 @@ class MeterReadingsTest {
   @Test
   fun twoLogsOnOneDayAreOrderedBySavedAtTooEvenDownward() {
     val logs = listOf(
-      odometerLog("typo", day = MAY_3, value = 12015.0, savedAt = MAY_3.at(hour = 8)),
-      odometerLog("fixed", day = MAY_3, value = 1201.5, savedAt = MAY_3.at(hour = 9)),
+      odometerLog(
+        "typo",
+        day = MAY_3,
+        value = 12015.0,
+        savedAt = MAY_3.at(hour = 8)
+      ),
+      odometerLog(
+        "fixed",
+        day = MAY_3,
+        value = 1201.5,
+        savedAt = MAY_3.at(hour = 9)
+      ),
     )
 
-    assertThat(currentReadings(logs, timeZone = UTC).single().value_).isEqualTo(1201.5)
+    assertThat(currentReadings(logs, timeZone = UTC).single().value_).isEqualTo(
+      1201.5
+    )
   }
 
   @Test
@@ -164,7 +193,9 @@ class MeterReadingsTest {
     val logs = listOf(odometerLog("old", day = MAY_3, value = 1300.0))
     val manual = listOf(manualOdometer(1200.0, setAt = MAY_3.at(hour = 9)))
 
-    assertThat(currentReadings(logs, manual, UTC).single().value_).isEqualTo(1200.0)
+    assertThat(currentReadings(logs, manual, UTC).single().value_).isEqualTo(
+      1200.0
+    )
   }
 
   @Test
@@ -175,7 +206,9 @@ class MeterReadingsTest {
       odometerLog("b", day = MAY_3, value = 1250.0),
     )
 
-    assertThat(currentReadings(logs, timeZone = UTC).single().value_).isEqualTo(1300.0)
+    assertThat(currentReadings(logs, timeZone = UTC).single().value_).isEqualTo(
+      1300.0
+    )
   }
 
   @Test
@@ -191,7 +224,13 @@ class MeterReadingsTest {
     )
     val manual = listOf(manualOdometer(1200.0, setAt = MAY_4.at(hour = 3)))
 
-    assertThat(currentReadings(logs, manual, newYork).single().value_).isEqualTo(1150.0)
+    assertThat(
+      currentReadings(
+        logs,
+        manual,
+        newYork
+      ).single().value_
+    ).isEqualTo(1150.0)
   }
 
   @Test
@@ -402,6 +441,143 @@ class MeterReadingsTest {
     )
     // An unkeyed value still reads as hours, which is what it always meant.
     assertThat(AirplaneTemplate.TEMPLATE.meterUnit(null)).isEqualTo("HRS")
+  }
+
+  @Test
+  fun componentIdSeparatesReadingsForSameMeterKeyOnALogAndOverview() {
+    val log = MaintenanceLog(
+      id = "twin-log",
+      readings = listOf(
+        MeterReading(
+          MeterKeys.ENGINE_HOURS,
+          component_id = "eng-1",
+          value_ = 410.5
+        ),
+        MeterReading(
+          MeterKeys.ENGINE_HOURS,
+          component_id = "eng-2",
+          value_ = 390.0
+        ),
+        MeterReading(MeterKeys.ENGINE_HOURS, component_id = "", value_ = 400.0),
+      ),
+    )
+
+    assertThat(log.readingFor(MeterKeys.ENGINE_HOURS, "eng-1")).isEqualTo(410.5)
+    assertThat(log.readingFor(MeterKeys.ENGINE_HOURS, "eng-2")).isEqualTo(390.0)
+    assertThat(log.readingFor(MeterKeys.ENGINE_HOURS, "")).isEqualTo(400.0)
+    assertThat(log.readingFor(MeterKeys.ENGINE_HOURS, "eng-3")).isNull()
+
+    val overview = MaintenanceOverview(
+      aircraft_id = "t",
+      current = listOf(
+        MeterReading(
+          MeterKeys.ENGINE_HOURS,
+          component_id = "eng-1",
+          value_ = 410.5
+        ),
+        MeterReading(
+          MeterKeys.ENGINE_HOURS,
+          component_id = "eng-2",
+          value_ = 390.0
+        ),
+      ),
+    )
+    assertThat(overview.currentFor(MeterKeys.ENGINE_HOURS, "eng-1")).isEqualTo(
+      410.5
+    )
+    assertThat(overview.currentFor(MeterKeys.ENGINE_HOURS, "eng-2")).isEqualTo(
+      390.0
+    )
+    assertThat(overview.currentFor(MeterKeys.ENGINE_HOURS, "")).isNull()
+  }
+
+  @Test
+  fun currentReadingStatesTracksPerComponentHistoryAndManualOverridesIndependently() {
+    val logs = listOf(
+      MaintenanceLog(
+        id = "log-1",
+        timestamp = MAY_1.atMidnight(),
+        readings_saved_at = MAY_1.at(10),
+        readings = listOf(
+          MeterReading(
+            MeterKeys.ENGINE_HOURS,
+            component_id = "port",
+            value_ = 200.0
+          ),
+          MeterReading(
+            MeterKeys.ENGINE_HOURS,
+            component_id = "stbd",
+            value_ = 210.0
+          ),
+        ),
+      ),
+      MaintenanceLog(
+        id = "log-2",
+        timestamp = MAY_3.atMidnight(),
+        readings_saved_at = MAY_3.at(9),
+        readings = listOf(
+          MeterReading(
+            MeterKeys.ENGINE_HOURS,
+            component_id = "port",
+            value_ = 225.0
+          ),
+        ),
+      ),
+      MaintenanceLog(
+        id = "log-3",
+        timestamp = MAY_3.atMidnight(),
+        readings_saved_at = MAY_3.at(15),
+        readings = listOf(
+          MeterReading(
+            MeterKeys.ENGINE_HOURS,
+            component_id = "port",
+            value_ = 220.0
+          ),
+        ),
+      ),
+    )
+    val manual = listOf(
+      ManualMeterReading(
+        reading = MeterReading(
+          MeterKeys.ENGINE_HOURS,
+          component_id = "stbd",
+          value_ = 235.5
+        ),
+        set_at = MAY_4.at(8),
+      )
+    )
+
+    val states = currentReadingStates(logs, manual, UTC)
+    assertThat(states).containsExactly(
+      CurrentReading(
+        meterKey = MeterKeys.ENGINE_HOURS,
+        value = 220.0,
+        asOf = MAY_3,
+        isManual = false,
+        componentId = "port",
+      ),
+      CurrentReading(
+        meterKey = MeterKeys.ENGINE_HOURS,
+        value = 235.5,
+        asOf = MAY_4,
+        isManual = true,
+        componentId = "stbd",
+      ),
+    ).inOrder()
+
+    val bareReadings = currentReadings(logs, manual, UTC)
+    assertThat(bareReadings).containsExactly(
+      MeterReading(
+        MeterKeys.ENGINE_HOURS,
+        component_id = "port",
+        value_ = 220.0
+      ),
+      MeterReading(
+        MeterKeys.ENGINE_HOURS,
+        component_id = "stbd",
+        value_ = 235.5
+      ),
+    ).inOrder()
   }
 
   private fun odometerLog(

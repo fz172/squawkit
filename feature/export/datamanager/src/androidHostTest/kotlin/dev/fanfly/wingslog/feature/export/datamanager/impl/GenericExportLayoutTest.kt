@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import org.junit.Test
+import com.squareup.wire.Instant as WireInstant
 
 /**
  * `EXPORT_LAYOUT_GENERIC` — the layout for everything that is not an aeroplane (#770).
@@ -339,73 +340,76 @@ class GenericExportLayoutTest {
   }
 
   @Test
-  fun genericInfoAndPdfSummaryPreserveMultiMeterFallbackManualReadingsAndExtraKeys() = runTest {
-    val bike = Thing(
-      id = "bike-1",
-      name = "Trek Checkpoint",
-      components = listOf(
-        Component(slot_key = "drivetrain", make = "SRAM"),
-        Component(slot_key = "wheel", make = "Bontrager"),
-      ),
-    )
-    val log1 = MaintenanceLog(
-      id = "b-1",
-      timestamp = com.squareup.wire.Instant.parse("2026-05-01T00:00:00Z"),
-      readings_saved_at = com.squareup.wire.Instant.parse("2026-05-01T10:00:00Z"),
-      readings = listOf(
-        MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1200.0),
-        MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 85.5),
-        MeterReading(meter_key = "cadence_hours", value_ = 40.0),
-      ),
-      work_description = "Chain wax",
-    )
-    // Latest log omits ride_hours.
-    val log2 = MaintenanceLog(
-      id = "b-2",
-      timestamp = com.squareup.wire.Instant.parse("2026-05-15T00:00:00Z"),
-      readings_saved_at = com.squareup.wire.Instant.parse("2026-05-15T14:00:00Z"),
-      readings = listOf(
-        MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1350.0),
-      ),
-      work_description = "Tubeless refresh",
-    )
-    val manual = ManualMeterReading(
-      reading = MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 94.0),
-      set_at = com.squareup.wire.Instant.parse("2026-05-19T09:00:00Z"),
-    )
-    val openIssue = Squawk(id = "bsq-1", title = "Rotor rub")
+  fun genericInfoAndPdfSummaryPreserveMultiMeterFallbackManualReadingsAndExtraKeys() =
+    runTest {
+      val bike = Thing(
+        id = "bike-1",
+        name = "Trek Checkpoint",
+        components = listOf(
+          Component(slot_key = "drivetrain", make = "SRAM"),
+          Component(slot_key = "wheel", make = "Bontrager"),
+        ),
+      )
+      val log1 = MaintenanceLog(
+        id = "b-1",
+        timestamp = WireInstant.parse("2026-05-01T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2026-05-01T10:00:00Z"),
+        readings = listOf(
+          MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1200.0),
+          MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 85.5),
+          MeterReading(meter_key = "cadence_hours", value_ = 40.0),
+        ),
+        work_description = "Chain wax",
+      )
+      // Latest log omits ride_hours.
+      val log2 = MaintenanceLog(
+        id = "b-2",
+        timestamp = WireInstant.parse("2026-05-15T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2026-05-15T14:00:00Z"),
+        readings = listOf(
+          MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1350.0),
+        ),
+        work_description = "Tubeless refresh",
+      )
+      val manual = ManualMeterReading(
+        reading = MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 94.0),
+        set_at = WireInstant.parse("2026-05-19T09:00:00Z"),
+      )
+      val openIssue = Squawk(id = "bsq-1", title = "Rotor rub")
 
-    val allEntries = entries(
-      thing = bike,
-      template = CanonicalTemplates.BIKE,
-      logs = listOf(log1, log2),
-      manualReadings = listOf(manual),
-      squawks = listOf(openIssue),
-    )
-    val infoCsv = allEntries.entries.first { it.key.endsWith("00_Bike_Info.csv") }.value
-    val logsCsv = allEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
-    val pdfText = allEntries.entries.first { it.key.endsWith(".pdf") }.value
+      val allEntries = entries(
+        thing = bike,
+        template = CanonicalTemplates.BIKE,
+        logs = listOf(log1, log2),
+        manualReadings = listOf(manual),
+        squawks = listOf(openIssue),
+      )
+      val infoCsv =
+        allEntries.entries.first { it.key.endsWith("00_Bike_Info.csv") }.value
+      val logsCsv =
+        allEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      val pdfText = allEntries.entries.first { it.key.endsWith(".pdf") }.value
 
-    assertThat(infoCsv).contains("Current Distance,1350 mi")
-    assertThat(infoCsv).contains("Current Ride Hours,\"94.0 hrs (manual, 2026-05-19)\"")
-    assertThat(infoCsv).contains("Current Cadence Hours,40.0 hrs")
+      assertThat(infoCsv).contains("Current Distance,1350 mi")
+      assertThat(infoCsv).contains("Current Ride Hours,\"94.0 hrs (manual, 2026-05-19)\"")
+      assertThat(infoCsv).contains("Current Cadence Hours,40.0 hrs")
 
-    assertThat(logsCsv).contains("Cadence Hours (hrs)")
-    assertThat(logsCsv).contains("40.0 hrs")
+      assertThat(logsCsv).contains("Cadence Hours (hrs)")
+      assertThat(logsCsv).contains("40.0 hrs")
 
-    assertThat(pdfText).contains("(Summary)")
-    assertThat(pdfText).contains("(Parts)")
-    assertThat(pdfText).contains("(2)")
-    assertThat(pdfText).contains("(Current Distance)")
-    assertThat(pdfText).contains("(1350 mi)")
-    assertThat(pdfText).contains("(Current Ride Hours)")
-    assertThat(pdfText).contains("(94.0 hrs \\(manual, 2026-05-19\\))")
-    assertThat(pdfText).contains("(Current Cadence Hours)")
-    assertThat(pdfText).contains("(40.0 hrs)")
-    assertThat(pdfText).contains("(Total Service Records)")
-    assertThat(pdfText).contains("(Total Issues)")
-    assertThat(pdfText).contains("(Open Issues)")
-  }
+      assertThat(pdfText).contains("(Summary)")
+      assertThat(pdfText).contains("(Parts)")
+      assertThat(pdfText).contains("(2)")
+      assertThat(pdfText).contains("(Current Distance)")
+      assertThat(pdfText).contains("(1350 mi)")
+      assertThat(pdfText).contains("(Current Ride Hours)")
+      assertThat(pdfText).contains("(94.0 hrs \\(manual, 2026-05-19\\))")
+      assertThat(pdfText).contains("(Current Cadence Hours)")
+      assertThat(pdfText).contains("(40.0 hrs)")
+      assertThat(pdfText).contains("(Total Service Records)")
+      assertThat(pdfText).contains("(Total Issues)")
+      assertThat(pdfText).contains("(Open Issues)")
+    }
 
   @Test
   fun homePdfSummaryShowsTotalsWithoutMetersOrComponents() = runTest {
@@ -423,5 +427,215 @@ class GenericExportLayoutTest {
     assertThat(homePdf).doesNotContain("(Parts)")
     assertThat(homePdf).doesNotContain("(Current ")
   }
+
+  @Test
+  fun twinPropulsionBoatWithLabeledUnitsExportsPerComponentSummaryAndColumns() =
+    runTest {
+      val boat = Thing(
+        id = "boat-twin-1",
+        name = "Sea Ray 350",
+        components = listOf(
+          Component(
+            id = "prop-port",
+            slot_key = "propulsion",
+            label = "Port",
+            make = "MerCruiser",
+            model = "6.2L",
+            serial = "MC-PORT",
+          ),
+          Component(
+            id = "prop-stbd",
+            slot_key = "propulsion",
+            label = "Starboard",
+            make = "MerCruiser",
+            model = "6.2L",
+            serial = "MC-STBD",
+          ),
+        ),
+      )
+      val log1 = MaintenanceLog(
+        id = "b-log-1",
+        timestamp = WireInstant.parse("2026-05-01T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2026-05-01T10:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            component_id = "prop-port",
+            value_ = 412.5
+          ),
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            component_id = "prop-stbd",
+            value_ = 415.0
+          ),
+        ),
+        work_description = "Twin 100-hr service",
+      )
+      val manualStbd = ManualMeterReading(
+        reading = MeterReading(
+          meter_key = MeterKeys.ENGINE_HOURS,
+          component_id = "prop-stbd",
+          value_ = 420.5,
+        ),
+        set_at = WireInstant.parse("2026-05-19T08:00:00Z"),
+      )
+
+      val allEntries = entries(
+        thing = boat,
+        template = CanonicalTemplates.BOAT,
+        logs = listOf(log1),
+        manualReadings = listOf(manualStbd),
+      )
+      val infoCsv =
+        allEntries.entries.first { it.key.endsWith("00_Boat_Info.csv") }.value
+      val logsCsv =
+        allEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      val pdfText = allEntries.entries.first { it.key.endsWith(".pdf") }.value
+
+      assertThat(infoCsv).contains("Current Engine Hours - Port,412.5 hrs")
+      assertThat(infoCsv).contains("Current Engine Hours - Starboard,\"420.5 hrs (manual, 2026-05-19)\"")
+
+      assertThat(logsCsv.lineSequence().first()).startsWith(
+        "Date,Engine Hours - Port (hrs),Engine Hours - Starboard (hrs),Work Description"
+      )
+      assertThat(logsCsv).contains("2026-05-01,412.5 hrs,415.0 hrs,Twin 100-hr service")
+
+      assertThat(pdfText).contains("(Current Engine Hours - Port)")
+      assertThat(pdfText).contains("(412.5 hrs)")
+      assertThat(pdfText).contains("(Current Engine Hours -)")
+      assertThat(pdfText).contains("(Starboard)")
+      assertThat(pdfText).contains("(420.5 hrs \\(manual, 2026-05-19\\))")
+      assertThat(pdfText).contains("(Port)")
+      assertThat(pdfText).contains("(Hours -)")
+    }
+
+  @Test
+  fun twinPropulsionBoatWithUnlabeledUnitsFallsBackToSerialAttributionAndOrdinalLabels() =
+    runTest {
+      val boat = Thing(
+        id = "boat-twin-serial",
+        name = "Grady-White",
+        components = listOf(
+          Component(slot_key = "propulsion", make = "Yamaha", serial = "OB-1"),
+          Component(slot_key = "propulsion", make = "Yamaha", serial = "OB-2"),
+        ),
+      )
+      val logPort = MaintenanceLog(
+        id = "ob-1",
+        component_serial = "OB-1",
+        timestamp = WireInstant.parse("2026-05-02T00:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            value_ = 110.0
+          )
+        ),
+        work_description = "Lower unit gear oil",
+      )
+      val logStbd = MaintenanceLog(
+        id = "ob-2",
+        component_serial = "OB-2",
+        timestamp = WireInstant.parse("2026-05-03T00:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            value_ = 125.0
+          )
+        ),
+        work_description = "Impeller replacement",
+      )
+
+      val allEntries = entries(
+        thing = boat,
+        template = CanonicalTemplates.BOAT,
+        logs = listOf(logPort, logStbd),
+      )
+      val infoCsv =
+        allEntries.entries.first { it.key.endsWith("00_Boat_Info.csv") }.value
+      val logsCsv =
+        allEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+
+      assertThat(infoCsv).contains("Current Engine Hours - Propulsion 1,110.0 hrs")
+      assertThat(infoCsv).contains("Current Engine Hours - Propulsion 2,125.0 hrs")
+      assertThat(logsCsv.lineSequence().first()).startsWith(
+        "Date,Engine Hours - Propulsion 1 (hrs),Engine Hours - Propulsion 2 (hrs),Work Description"
+      )
+    }
+
+  @Test
+  fun singleAndUnattributedBoatPreserveCleanSingleEngineHoursOutput() =
+    runTest {
+      val singleBoat = Thing(
+        id = "boat-single",
+        name = "Boston Whaler",
+        components = listOf(
+          Component(
+            id = "prop-1",
+            slot_key = "propulsion",
+            serial = "OB-SINGLE"
+          )
+        ),
+      )
+      val singleLog = MaintenanceLog(
+        id = "s-1",
+        timestamp = WireInstant.parse("2026-05-04T00:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            component_id = "prop-1",
+            value_ = 88.0
+          ),
+        ),
+        work_description = "Oil change",
+      )
+      val singleEntries = entries(
+        thing = singleBoat,
+        template = CanonicalTemplates.BOAT,
+        logs = listOf(singleLog),
+      )
+      val singleInfo =
+        singleEntries.entries.first { it.key.endsWith("00_Boat_Info.csv") }.value
+      val singleLogs =
+        singleEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      assertThat(singleInfo).contains("Current Engine Hours,88.0 hrs")
+      assertThat(singleInfo).doesNotContain("Propulsion 1")
+      assertThat(
+        singleLogs.lineSequence().first()
+      ).startsWith("Date,Engine Hours (hrs),Work Description")
+
+      val unattributedTwin = Thing(
+        id = "boat-twin-unattr",
+        name = "Catalina",
+        components = listOf(
+          Component(id = "prop-1", slot_key = "propulsion", serial = "OB-A"),
+          Component(id = "prop-2", slot_key = "propulsion", serial = "OB-B"),
+        ),
+      )
+      val unattributedLog = MaintenanceLog(
+        id = "u-1",
+        timestamp = WireInstant.parse("2026-05-04T00:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            value_ = 95.0
+          )
+        ),
+        work_description = "General check",
+      )
+      val twinUnattrEntries = entries(
+        thing = unattributedTwin,
+        template = CanonicalTemplates.BOAT,
+        logs = listOf(unattributedLog),
+      )
+      val twinUnattrInfo =
+        twinUnattrEntries.entries.first { it.key.endsWith("00_Boat_Info.csv") }.value
+      val twinUnattrLogs =
+        twinUnattrEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      assertThat(twinUnattrInfo).contains("Current Engine Hours,95.0 hrs")
+      assertThat(twinUnattrInfo).doesNotContain("Propulsion 1")
+      assertThat(twinUnattrLogs.lineSequence().first()).startsWith(
+        "Date,Engine Hours (hrs),Work Description"
+      )
+    }
 
 }

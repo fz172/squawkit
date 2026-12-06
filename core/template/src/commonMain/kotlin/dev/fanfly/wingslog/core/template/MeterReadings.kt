@@ -29,9 +29,17 @@ import kotlin.time.Instant
  * and the difference decides whether it counts toward the current reading.
  */
 fun MaintenanceLog.readingFor(meterKey: String): Double? =
-  readings.firstOrNull { it.meter_key == meterKey }
+  readings.firstOrNull { it.meter_key == meterKey && it.value_ > 0.0 }
     ?.value_
-    ?.takeIf { it > 0.0 }
+
+/**
+ * This log's value for [meterKey] on [componentId] (or `""` for unattributed), or null when none
+ * was recorded.
+ */
+fun MaintenanceLog.readingFor(meterKey: String, componentId: String): Double? =
+  readings.firstOrNull {
+    it.meter_key == meterKey && it.component_id == componentId && it.value_ > 0.0
+  }?.value_
 
 /**
  * A meter’s current reading, and where it came from.
@@ -39,12 +47,15 @@ fun MaintenanceLog.readingFor(meterKey: String): Double? =
  * @property asOf the day it was read — a log’s work date, or the day a manual reading was set. Null
  *   for a log that carries no date.
  * @property isManual set by hand on the dashboard rather than recorded on a log.
+ * @property componentId the component this reading belongs to, or `""` for a Thing-level or
+ *   unattributed reading.
  */
 data class CurrentReading(
   val meterKey: String,
   val value: Double,
   val asOf: LocalDate?,
   val isManual: Boolean,
+  val componentId: String = "",
 )
 
 /**
@@ -80,10 +91,10 @@ fun currentReadingStates(
     logs.forEach { log ->
       val day = log.timestamp?.toLocalDate(timeZone)
       val savedAt = log.readings_saved_at?.toInstant()
-      log.readings.map { it.meter_key }
+      log.readings.map { ReadingKey(it.meter_key, it.component_id) }
         .distinct()
         .forEach { key ->
-          log.readingFor(key)
+          log.readingFor(key.meterKey, key.componentId)
             ?.let { add(Candidate(key, it, day, savedAt, isManual = false)) }
         }
     }
@@ -93,7 +104,7 @@ fun currentReadingStates(
       // Zero is "not recorded" here as on a log, so the two can never disagree about it.
       if (reading.value_ > 0.0) add(
         Candidate(
-          meterKey = reading.meter_key,
+          key = ReadingKey(reading.meter_key, reading.component_id),
           value = reading.value_,
           day = setAt?.toLocalDateTime(timeZone)?.date,
           savedAt = setAt,
@@ -102,12 +113,18 @@ fun currentReadingStates(
       )
     }
   }
-  return candidates.groupBy { it.meterKey }
-    .toList()
-    .sortedBy { (key, _) -> key }
+  return candidates.groupBy { it.key }
+    .entries
+    .sortedWith(compareBy({ it.key.meterKey }, { it.key.componentId }))
     .map { (key, forKey) ->
       val latest = forKey.maxWith(MOST_RECENT)
-      CurrentReading(key, latest.value, latest.day, latest.isManual)
+      CurrentReading(
+        meterKey = key.meterKey,
+        value = latest.value,
+        asOf = latest.day,
+        isManual = latest.isManual,
+        componentId = key.componentId,
+      )
     }
 }
 
@@ -118,11 +135,22 @@ fun currentReadings(
   timeZone: TimeZone = TimeZone.currentSystemDefault(),
 ): List<MeterReading> =
   currentReadingStates(logs, manual, timeZone)
-    .map { MeterReading(meter_key = it.meterKey, value_ = it.value) }
+    .map {
+      MeterReading(
+        meter_key = it.meterKey,
+        component_id = it.componentId,
+        value_ = it.value,
+      )
+    }
+
+private data class ReadingKey(
+  val meterKey: String,
+  val componentId: String,
+)
 
 /** One reading competing to be a meter’s current one. */
 private data class Candidate(
-  val meterKey: String,
+  val key: ReadingKey,
   val value: Double,
   val day: LocalDate?,
   val savedAt: Instant?,
@@ -137,9 +165,17 @@ private val MOST_RECENT: Comparator<Candidate> =
 
 /** The overview's current value for [meterKey], or null when no log has recorded one. */
 fun MaintenanceOverview.currentFor(meterKey: String): Double? =
-  current.firstOrNull { it.meter_key == meterKey }
+  current.firstOrNull { it.meter_key == meterKey && it.value_ > 0.0 }
     ?.value_
-    ?.takeIf { it > 0.0 }
+
+/** The overview's current value for [meterKey] on [componentId], or null when none was recorded. */
+fun MaintenanceOverview.currentFor(
+  meterKey: String,
+  componentId: String
+): Double? =
+  current.firstOrNull {
+    it.meter_key == meterKey && it.component_id == componentId && it.value_ > 0.0
+  }?.value_
 
 /**
  * [readings] with [meterKey] set to [value], or removed when it is null.

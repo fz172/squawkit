@@ -1,6 +1,7 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import com.google.common.truth.Truth.assertThat
+import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.core.template.MeterKeys
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
@@ -13,6 +14,7 @@ import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.ManualMeterReading
@@ -58,6 +60,7 @@ class LogbookExportAggregatorTest {
   private fun aggregator(
     logs: List<MaintenanceLog> = listOf(log2020, log2025),
     manualReadings: List<ManualMeterReading> = emptyList(),
+    components: List<Component> = emptyList(),
   ): LogbookExportAggregator {
     val fleetManager = mockk<FleetManager> {
       every { loadThing(ThingId(thingId)) } returns flowOf(
@@ -69,12 +72,15 @@ class LogbookExportAggregatorTest {
             Spec(key = "serial", value_ = "1"),
             Spec(key = "tail_number", value_ = "N12345"),
           ),
+          components = components,
         ),
       )
     }
     val logsManager = mockk<MaintenanceLogManager> {
       every { observeLogs(ThingId(thingId)) } returns flowOf(logs)
-      every { observeManualReadings(ThingId(thingId)) } returns flowOf(manualReadings)
+      every { observeManualReadings(ThingId(thingId)) } returns flowOf(
+        manualReadings
+      )
     }
     val tasksManager = mockk<TaskDataManager> {
       every { observeTasks(ThingId(thingId)) } returns flowOf(
@@ -177,7 +183,10 @@ class LogbookExportAggregatorTest {
         ),
       )
       val manualAirframe = ManualMeterReading(
-        reading = MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1225.0),
+        reading = MeterReading(
+          meter_key = MeterKeys.AIRFRAME_HOURS,
+          value_ = 1225.0
+        ),
         set_at = WireInstant.parse("2025-03-01T10:00:00Z"),
       )
 
@@ -200,7 +209,13 @@ class LogbookExportAggregatorTest {
       val byKey = bundle.currentReadings.associateBy { it.meterKey }
       assertThat(byKey[MeterKeys.AIRFRAME_HOURS]?.value).isEqualTo(1225.0)
       assertThat(byKey[MeterKeys.AIRFRAME_HOURS]?.isManual).isTrue()
-      assertThat(byKey[MeterKeys.AIRFRAME_HOURS]?.asOf).isEqualTo(LocalDate(2025, 3, 1))
+      assertThat(byKey[MeterKeys.AIRFRAME_HOURS]?.asOf).isEqualTo(
+        LocalDate(
+          2025,
+          3,
+          1
+        )
+      )
       // Out-of-window log still governs full-history current reading.
       assertThat(byKey[MeterKeys.ENGINE_HOURS]?.value).isEqualTo(610.0)
       assertThat(byKey[MeterKeys.ENGINE_HOURS]?.isManual).isFalse()
@@ -208,16 +223,122 @@ class LogbookExportAggregatorTest {
       assertThat(byKey[MeterKeys.PROP_HOURS]?.value).isEqualTo(250.0)
 
       // When out-of-window is absent, same-day readings_saved_at picks laterSameDay (540.0 < 550.0).
-      val tieBundle = aggregator(logs = listOf(earlierSameDay, laterSameDay)).collect(
+      val tieBundle =
+        aggregator(logs = listOf(earlierSameDay, laterSameDay)).collect(
+          request = ExportRequest(
+            thingIds = listOf(thing),
+            dateRange = ExportDateRange.AllTime,
+            includeOpenSquawks = true,
+          ),
+          thingId = thing,
+        )
+      val tieByKey = tieBundle.currentReadings.associateBy { it.meterKey }
+      assertThat(tieByKey[MeterKeys.ENGINE_HOURS]?.value).isEqualTo(540.0)
+      assertThat(tieByKey[MeterKeys.AIRFRAME_HOURS]?.value).isEqualTo(1105.0)
+    }
+
+  @Test
+  fun collect_preservesPerComponentCurrentReadingsAcrossHistoryCustomRangeAndManualOverride() =
+    runTest {
+      val twinComponents = listOf(
+        Component(
+          id = "eng-1",
+          slot_key = "engine",
+          serial = "ENG-L",
+          children = listOf(
+            Component(id = "prop-1", slot_key = "propeller", serial = "HUB-L")
+          ),
+        ),
+        Component(
+          id = "eng-2",
+          slot_key = "engine",
+          serial = "ENG-R",
+          children = listOf(
+            Component(id = "prop-2", slot_key = "propeller", serial = "HUB-R")
+          ),
+        ),
+      )
+      val inRangeAirframeLog = MaintenanceLog(
+        id = "log-in-range",
+        component_type = ComponentType.COMPONENT_AIRFRAME,
+        timestamp = WireInstant.parse("2020-06-10T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2020-06-10T10:00:00Z"),
+        readings = listOf(
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            component_id = "eng-1",
+            value_ = 500.0
+          ),
+          MeterReading(
+            meter_key = MeterKeys.ENGINE_HOURS,
+            component_id = "eng-2",
+            value_ = 480.0
+          ),
+          MeterReading(
+            meter_key = MeterKeys.PROP_HOURS,
+            component_id = "prop-1",
+            value_ = 200.0
+          ),
+        ),
+      )
+      // Out of custom export window; blank component_id attributed by component_serial ("ENG-R").
+      val outOfRangeSerialLog = MaintenanceLog(
+        id = "log-out-of-range",
+        component_type = ComponentType.COMPONENT_ENGINE,
+        component_serial = "ENG-R",
+        timestamp = WireInstant.parse("2025-02-01T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2025-02-01T12:00:00Z"),
+        readings = listOf(
+          MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 560.0),
+        ),
+      )
+      val manualEngine1 = ManualMeterReading(
+        reading = MeterReading(
+          meter_key = MeterKeys.ENGINE_HOURS,
+          component_id = "eng-1",
+          value_ = 590.5,
+        ),
+        set_at = WireInstant.parse("2025-03-01T08:00:00Z"),
+      )
+
+      val bundle = aggregator(
+        logs = listOf(inRangeAirframeLog, outOfRangeSerialLog),
+        manualReadings = listOf(manualEngine1),
+        components = twinComponents,
+      ).collect(
         request = ExportRequest(
           thingIds = listOf(thing),
-          dateRange = ExportDateRange.AllTime,
+          dateRange = ExportDateRange.Custom(
+            LocalDate(2020, 1, 1),
+            LocalDate(2020, 12, 31),
+          ),
           includeOpenSquawks = true,
         ),
         thingId = thing,
       )
-      val tieByKey = tieBundle.currentReadings.associateBy { it.meterKey }
-      assertThat(tieByKey[MeterKeys.ENGINE_HOURS]?.value).isEqualTo(540.0)
-      assertThat(tieByKey[MeterKeys.AIRFRAME_HOURS]?.value).isEqualTo(1105.0)
+
+      assertThat(bundle.currentReadings).containsExactly(
+        CurrentReading(
+          meterKey = MeterKeys.ENGINE_HOURS,
+          value = 590.5,
+          asOf = LocalDate(2025, 3, 1),
+          isManual = true,
+          componentId = "eng-1",
+        ),
+        CurrentReading(
+          meterKey = MeterKeys.ENGINE_HOURS,
+          value = 560.0,
+          asOf = LocalDate(2025, 2, 1),
+          isManual = false,
+          componentId = "eng-2",
+        ),
+        CurrentReading(
+          meterKey = MeterKeys.PROP_HOURS,
+          value = 200.0,
+          asOf = LocalDate(2020, 6, 10),
+          isManual = false,
+          componentId = "prop-1",
+        ),
+      )
     }
 }

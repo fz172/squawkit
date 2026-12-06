@@ -126,7 +126,9 @@ class LogbookExportAggregator(
       .filterValues { it != null }
       .mapValues { (_, log) -> log!! }
 
-    val currentReadings = currentReadingStates(allLogs, manualReadings, timeZone)
+    val attributedAllLogs = attributeLogsToComponents(thing, allLogs)
+    val currentReadings =
+      currentReadingStates(attributedAllLogs, manualReadings, timeZone)
 
     ThingBundle(
       thing = thing,
