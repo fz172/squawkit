@@ -1488,6 +1488,101 @@ class LogbookExportArchiveBuilderTest {
       assertThat(airframeCsv).doesNotContain("Prop 1 Time")
     }
 
+  @Test
+  fun buildEntries_airplaneExportsTemplateMetadataAndDistinctThingName() = runTest {
+    val namedPlane = airplane("plane-named", "Cessna", "172", "172001", "N12345")
+      .copy(
+        name = "Skyhawk Charlie",
+        spec = listOf(
+          Spec(key = "make", value_ = "Cessna"),
+          Spec(key = "model", value_ = "172"),
+          Spec(key = "serial", value_ = "172001"),
+          Spec(key = "tail_number", value_ = "N12345"),
+          Spec(key = "custom_1", label = " ", value_ = "IFR Certified"),
+        ),
+      )
+    val namedBundle = thingBundle(logs = emptyList(), thing = namedPlane)
+    val namedEntries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(namedBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(namedBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val namedFolder = "Skyhawk_Charlie_Cessna_172"
+    val namedInfoCsv =
+      requireNotNull(namedEntries["$namedFolder/csv/00_Thing_Info.csv"]?.bytes?.decodeToString())
+    val namedWorkbook = readZipEntries(
+      requireNotNull(namedEntries["$namedFolder/SquawkIt_Logs_Skyhawk_Charlie_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val namedPdfText =
+      requireNotNull(namedEntries["$namedFolder/$namedFolder.pdf"]?.bytes?.decodeToString())
+
+    assertThat(namedInfoCsv).contains("Name,Skyhawk Charlie")
+    assertThat(namedInfoCsv).contains("Tail Number,N12345")
+    assertThat(namedInfoCsv).contains("Detail 1,IFR Certified")
+    assertThat(namedInfoCsv).contains("Category,Airplane")
+    assertThat(namedInfoCsv).contains("Template Version,airplane v${AirplaneTemplate.TEMPLATE.version}")
+    assertThat(namedWorkbook).contains("Skyhawk Charlie")
+    assertThat(namedWorkbook).contains("airplane v${AirplaneTemplate.TEMPLATE.version}")
+    assertThat(namedPdfText).contains("(Skyhawk Charlie)")
+    assertThat(namedPdfText).contains("(Cessna 172 \\267 SquawkIt logbook export PDF)")
+    assertThat(namedPdfText).contains("(Category)")
+    assertThat(namedPdfText).contains("(Airplane)")
+    assertThat(namedPdfText).contains("(Template Version)")
+    assertThat(namedPdfText).contains("(airplane v${AirplaneTemplate.TEMPLATE.version})")
+    assertThat(namedPdfText).contains("(Detail 1)")
+    assertThat(namedPdfText).contains("(IFR Certified)")
+
+    // When Thing.name is blank or matches tail_number, omit the Name row while keeping metadata.
+    val matchingNameLegacyPlane = airplane("plane-legacy", "Cessna", "172", "172002", "N12345")
+      .copy(name = " n12345 ")
+    val legacyBundle = ThingBundle(
+      thing = matchingNameLegacyPlane,
+      logs = emptyList(),
+      tasks = emptyList(),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = emptyList(),
+      tasksById = emptyMap(),
+      squawksById = emptyMap(),
+      techniciansById = emptyMap(),
+    )
+    val legacyEntries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(legacyBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(legacyBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val legacyInfoCsv =
+      legacyEntries.entries.first { it.key.endsWith("00_Thing_Info.csv") }.value.bytes.decodeToString()
+    val legacyPdfText =
+      legacyEntries.entries.first { it.key.endsWith(".pdf") }.value.bytes.decodeToString()
+    assertThat(legacyInfoCsv).doesNotContain("Name,")
+    assertThat(legacyInfoCsv).contains("Category,Airplane")
+    assertThat(legacyInfoCsv).contains("Template Version,airplane v${AirplaneTemplate.TEMPLATE.version}")
+    assertThat(legacyPdfText).contains("(Airplane)")
+    val aircraftCardSection = legacyPdfText.substringAfter("(Aircraft)").substringBefore("(Summary)")
+    assertThat(aircraftCardSection).doesNotContain("(Name)")
+  }
+
   private fun thingBundle(
     logs: List<MaintenanceLog>,
     squawks: List<Squawk> = emptyList(),

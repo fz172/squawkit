@@ -415,6 +415,26 @@ class PdfExportWriterTest {
       assertThat(planePdf).doesNotContain("Hartzell · BLD-9")
     }
 
+  @Test
+  fun pdfWriter_omitsDividerLineForTitleOnlySummaryCards() {
+    val bytes = writer.write(
+      ThingPdfDocument(
+        title = "Title Only Card Check",
+        subtitle = "Subtitle",
+        summarySections = listOf(
+          PdfSummarySection(
+            title = "People",
+            cards = listOf(PdfSummaryCard(title = "Sam", rows = emptyList())),
+          )
+        ),
+        tableSections = emptyList(),
+      )
+    )
+    val pdf = bytes.decodeToString()
+    assertThat(pdf).contains("(Sam)")
+    assertThat(pdf).doesNotContain("0.60 w")
+  }
+
   private suspend fun buildPdfText(
     thing: Thing,
     template: ThingTemplate,

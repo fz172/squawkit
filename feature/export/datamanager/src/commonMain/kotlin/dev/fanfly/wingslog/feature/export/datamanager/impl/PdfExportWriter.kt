@@ -104,15 +104,17 @@ private class PdfLayoutEngine(
           font = PdfFont.BOLD,
           fontSize = BODY_FONT_SIZE,
         )
-        y += lines.height(BODY_FONT_SIZE) + 8f
-        page.drawLine(
-          startX = PAGE_MARGIN + CARD_PADDING,
-          startY = y - 3f,
-          endX = PAGE_MARGIN + CONTENT_WIDTH - CARD_PADDING,
-          endY = y - 3f,
-          color = PdfColor.BORDER,
-          lineWidth = 0.6f,
-        )
+        if (card.rows.isNotEmpty()) {
+          y += lines.height(BODY_FONT_SIZE) + 8f
+          page.drawLine(
+            startX = PAGE_MARGIN + CARD_PADDING,
+            startY = y - 3f,
+            endX = PAGE_MARGIN + CONTENT_WIDTH - CARD_PADDING,
+            endY = y - 3f,
+            color = PdfColor.BORDER,
+            lineWidth = 0.6f,
+          )
+        }
       }
     card.rows.forEachIndexed { index, row ->
       y += drawSummaryRow(y, row)
@@ -259,7 +261,7 @@ private class PdfLayoutEngine(
           BODY_FONT_SIZE,
           bold = true
         )
-          .height(BODY_FONT_SIZE) + 8f
+          .height(BODY_FONT_SIZE) + if (card.rows.isNotEmpty()) 8f else 0f
       }
     card.rows.forEachIndexed { index, row ->
       val labelHeight =
