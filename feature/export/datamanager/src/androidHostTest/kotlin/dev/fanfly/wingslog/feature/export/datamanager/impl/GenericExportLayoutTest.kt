@@ -352,8 +352,8 @@ class GenericExportLayoutTest {
       )
       val log1 = MaintenanceLog(
         id = "b-1",
-        timestamp = Instant.parse("2026-05-01T00:00:00Z"),
-        readings_saved_at = Instant.parse("2026-05-01T10:00:00Z"),
+        timestamp = WireInstant.parse("2026-05-01T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2026-05-01T10:00:00Z"),
         readings = listOf(
           MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1200.0),
           MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 85.5),
@@ -364,8 +364,8 @@ class GenericExportLayoutTest {
       // Latest log omits ride_hours.
       val log2 = MaintenanceLog(
         id = "b-2",
-        timestamp = Instant.parse("2026-05-15T00:00:00Z"),
-        readings_saved_at = Instant.parse("2026-05-15T14:00:00Z"),
+        timestamp = WireInstant.parse("2026-05-15T00:00:00Z"),
+        readings_saved_at = WireInstant.parse("2026-05-15T14:00:00Z"),
         readings = listOf(
           MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1350.0),
         ),
@@ -373,7 +373,7 @@ class GenericExportLayoutTest {
       )
       val manual = ManualMeterReading(
         reading = MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 94.0),
-        set_at = Instant.parse("2026-05-19T09:00:00Z"),
+        set_at = WireInstant.parse("2026-05-19T09:00:00Z"),
       )
       val openIssue = Squawk(id = "bsq-1", title = "Rotor rub")
 
