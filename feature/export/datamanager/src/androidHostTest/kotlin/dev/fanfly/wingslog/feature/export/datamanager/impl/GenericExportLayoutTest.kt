@@ -8,8 +8,14 @@ import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.task.ComplianceType
+import dev.fanfly.wingslog.task.InspectionRule
+import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.task.MeterRule
 import dev.fanfly.wingslog.thing.Capabilities
+import dev.fanfly.wingslog.thing.Certification
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentSlot
 import dev.fanfly.wingslog.thing.ExportLayout
@@ -18,6 +24,8 @@ import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Squawk
+import dev.fanfly.wingslog.thing.SquawkPriority
+import dev.fanfly.wingslog.thing.Technician
 import dev.fanfly.wingslog.thing.Thing
 import dev.fanfly.wingslog.thing.ThingTemplate
 import kotlinx.coroutines.test.runTest
@@ -56,8 +64,22 @@ class GenericExportLayoutTest {
     logs: List<MaintenanceLog> = emptyList(),
     manualReadings: List<ManualMeterReading> = emptyList(),
     squawks: List<Squawk> = emptyList(),
+    tasks: List<MaintenanceTask> = emptyList(),
+    dueByTaskId: Map<String, DueMetadata> = emptyMap(),
+    lastCompliedByTaskId: Map<String, MaintenanceLog> = emptyMap(),
+    techniciansById: Map<String, Technician> = emptyMap(),
   ): Map<String, String> =
-    rawEntries(thing, template, logs, manualReadings, squawks)
+    rawEntries(
+      thing = thing,
+      template = template,
+      logs = logs,
+      manualReadings = manualReadings,
+      squawks = squawks,
+      tasks = tasks,
+      dueByTaskId = dueByTaskId,
+      lastCompliedByTaskId = lastCompliedByTaskId,
+      techniciansById = techniciansById,
+    )
       .mapValues { (_, bytes) -> bytes.decodeToString() }
 
   private suspend fun rawEntries(
@@ -66,17 +88,21 @@ class GenericExportLayoutTest {
     logs: List<MaintenanceLog> = emptyList(),
     manualReadings: List<ManualMeterReading> = emptyList(),
     squawks: List<Squawk> = emptyList(),
+    tasks: List<MaintenanceTask> = emptyList(),
+    dueByTaskId: Map<String, DueMetadata> = emptyMap(),
+    lastCompliedByTaskId: Map<String, MaintenanceLog> = emptyMap(),
+    techniciansById: Map<String, Technician> = emptyMap(),
   ): Map<String, ByteArray> {
     val bundle = ThingBundle(
       thing = ThingInflater.inflate(thing, template),
       logs = logs,
-      tasks = emptyList(),
-      dueByTaskId = emptyMap(),
-      lastCompliedByTaskId = emptyMap(),
+      tasks = tasks,
+      dueByTaskId = dueByTaskId,
+      lastCompliedByTaskId = lastCompliedByTaskId,
       squawks = squawks,
-      tasksById = emptyMap(),
+      tasksById = tasks.associateBy { it.id },
       squawksById = squawks.associateBy { it.id },
-      techniciansById = emptyMap(),
+      techniciansById = techniciansById,
       manualReadings = manualReadings,
     )
     return LogbookExportArchiveBuilder(
@@ -283,7 +309,7 @@ class GenericExportLayoutTest {
 
     assertThat(car).isEqualTo(
       "Date,Odometer (mi),Work Description,Services Completed,Reference Numbers," +
-        "Issues Addressed,Mechanic,Attachments"
+        "Issues Addressed,Mechanic,Cert Type,Cert #,Attachments"
     )
   }
 
@@ -977,5 +1003,283 @@ class GenericExportLayoutTest {
       readZipEntries(emptyCarRaw.entries.first { it.key.endsWith(".xlsx") }.value)
     assertThat(emptyCarWorkbook["xl/workbook.xml"]).doesNotContain("00b Components")
   }
+
+  @Test
+  fun capabilityGatingAndLexiconLabelsApplyAcrossAllSixTemplatesWithoutAviationLeakage() =
+    runTest {
+      val aogSquawk = Squawk(
+        id = "sq-aog",
+        title = "Critical item",
+        priority = SquawkPriority.SQUAWK_PRIORITY_AOG,
+      )
+      val carTasks = listOf(
+        MaintenanceTask(
+          id = "car-recall",
+          title = "Takata Airbag",
+          type = ComplianceType.COMPLIANCE_TYPE_AIRWORTHINESS_DIRECTIVE,
+          reference_number = "NHTSA-24V-1",
+          compliance_authority = "NHTSA",
+        ),
+        MaintenanceTask(
+          id = "car-tsb",
+          title = "ECU Update",
+          type = ComplianceType.COMPLIANCE_TYPE_SERVICE_BULLETIN,
+        ),
+        MaintenanceTask(
+          id = "car-oil",
+          title = "Oil Change",
+          type = ComplianceType.COMPLIANCE_TYPE_ROUTINE_INSPECTION,
+        ),
+      )
+      val aseTech = Technician(
+        id = "tech-ase",
+        name = "Alex",
+        certifications = listOf(Certification(type = "ase", number = "ASE-77")),
+      )
+      val carEntries = entries(
+        thing = car(),
+        template = CanonicalTemplates.AUTOMOTIVE,
+        logs = listOf(MaintenanceLog(id = "cl-1", technician_id = aseTech.id)),
+        squawks = listOf(aogSquawk),
+        tasks = carTasks,
+        techniciansById = mapOf(aseTech.id to aseTech),
+      )
+      val carServicesCsv =
+        carEntries.entries.first { it.key.endsWith("10_Services.csv") }.value
+      val carRecordsCsv =
+        carEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      val carIssuesCsv =
+        carEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
+      val carMechanicsCsv =
+        carEntries.entries.first { it.key.endsWith("20_Mechanics.csv") }.value
+
+      assertThat(carServicesCsv.lineSequence().first()).isEqualTo(
+        "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
+          "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes,Service Details"
+      )
+      assertThat(carServicesCsv).contains("Safety recall")
+      assertThat(carServicesCsv).contains("Technical Service Bulletin")
+      assertThat(carServicesCsv).contains(",Service,")
+      assertThat(carServicesCsv).doesNotContain("Airworthiness Directive")
+      assertThat(carServicesCsv).doesNotContain("Routine Inspection")
+      assertThat(carServicesCsv).doesNotContain("Task Details")
+      assertThat(carRecordsCsv).contains("Cert Type,Cert #,Attachments")
+      assertThat(carRecordsCsv).contains("ASE Certified,ASE-77")
+      assertThat(carMechanicsCsv).contains("Name,Cert Type,Cert #,Cert Expiration")
+      assertThat(carIssuesCsv).contains(",Down,")
+      assertThat(carIssuesCsv).doesNotContain(",AOG,")
+
+      // Boat: compliance=false, meters=true, certifications=ABYC, down_status="DIW".
+      val boatEntries = entries(
+        thing = Thing(id = "boat-1", name = "Cruiser"),
+        template = CanonicalTemplates.BOAT,
+        logs = listOf(MaintenanceLog(id = "bl-1")),
+        squawks = listOf(aogSquawk),
+        tasks = listOf(MaintenanceTask(id = "bt-1", title = "Impeller")),
+      )
+      val boatServicesCsv =
+        boatEntries.entries.first { it.key.endsWith("10_Services.csv") }.value
+      val boatIssuesCsv =
+        boatEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
+      val boatRecordsCsv =
+        boatEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      assertThat(boatServicesCsv.lineSequence().first()).isEqualTo(
+        "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
+          "Next Due - Meter,One-Time,Notes"
+      )
+      assertThat(boatIssuesCsv).contains(",DIW,")
+      assertThat(boatIssuesCsv).doesNotContain(",AOG,")
+      assertThat(boatRecordsCsv).contains("Mechanic,Cert Type,Cert #,Attachments")
+
+      // Bike: compliance=false, meters=true, certifications=empty, down_status="Down".
+      val bikeEntries = entries(
+        thing = Thing(id = "bike-1", name = "Gravel"),
+        template = CanonicalTemplates.BIKE,
+        logs = listOf(MaintenanceLog(id = "bkl-1")),
+        squawks = listOf(aogSquawk),
+        tasks = listOf(MaintenanceTask(id = "bkt-1", title = "Chain wax")),
+        techniciansById = mapOf("t-plain" to Technician(id = "t-plain", name = "Sam")),
+      )
+      val bikeServicesCsv =
+        bikeEntries.entries.first { it.key.endsWith("10_Services.csv") }.value
+      val bikeRecordsCsv =
+        bikeEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      val bikePeopleCsv =
+        bikeEntries.entries.first { it.key.endsWith("20_People.csv") }.value
+      val bikeIssuesCsv =
+        bikeEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
+      assertThat(bikeServicesCsv.lineSequence().first()).isEqualTo(
+        "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
+          "Next Due - Meter,One-Time,Notes"
+      )
+      assertThat(bikeRecordsCsv).doesNotContain("Cert Type")
+      assertThat(bikePeopleCsv.trimEnd().lines()).containsExactly("Name", "Sam").inOrder()
+      assertThat(bikeIssuesCsv).contains(",Down,")
+
+      // Home: compliance=false, meters=false, certifications=4 home trades, down_status="Urgent".
+      val homeEntries = entries(
+        thing = home(),
+        template = CanonicalTemplates.HOME,
+        logs = listOf(MaintenanceLog(id = "hl-1")),
+        squawks = listOf(aogSquawk),
+        tasks = listOf(MaintenanceTask(id = "ht-1", title = "Flush water heater")),
+      )
+      val homeTasksCsv =
+        homeEntries.entries.first { it.key.endsWith("10_Maintenance_Tasks.csv") }.value
+      val homeIssuesCsv =
+        homeEntries.entries.first { it.key.endsWith("11_Attention_Items.csv") }.value
+      val homeLogsCsv =
+        homeEntries.entries.first { it.key.endsWith("01_Work_Logs.csv") }.value
+      assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
+        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes"
+      )
+      assertThat(homeIssuesCsv).contains(",Urgent,")
+      assertThat(homeIssuesCsv).doesNotContain(",AOG,")
+      assertThat(homeLogsCsv).contains("Person,Cert Type,Cert #,Attachments")
+
+      // Custom: compliance=false, meters=false, certifications=empty, down_status="Down".
+      val customEntries = entries(
+        thing = Thing(id = "custom-1", spec = listOf(Spec(key = "name", value_ = "Espresso"))),
+        template = CanonicalTemplates.CUSTOM,
+        logs = listOf(MaintenanceLog(id = "cul-1")),
+        squawks = listOf(aogSquawk),
+        tasks = listOf(MaintenanceTask(id = "cut-1", title = "Descale")),
+        techniciansById = mapOf("t-plain" to Technician(id = "t-plain", name = "Pat")),
+      )
+      val customTasksCsv =
+        customEntries.entries.first { it.key.endsWith("10_Tasks.csv") }.value
+      val customLogsCsv =
+        customEntries.entries.first { it.key.endsWith("01_Logs.csv") }.value
+      val customPeopleCsv =
+        customEntries.entries.first { it.key.endsWith("20_People.csv") }.value
+      val customIssuesCsv =
+        customEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
+      assertThat(customTasksCsv.lineSequence().first()).isEqualTo(
+        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes"
+      )
+      assertThat(customLogsCsv).doesNotContain("Cert Type")
+      assertThat(customPeopleCsv.trimEnd().lines()).containsExactly("Name", "Pat").inOrder()
+      assertThat(customIssuesCsv).contains(",Down,")
+
+      // Airplane (template-less legacy): retains aviation compliance, meters, certs, and AOG.
+      val airplane = Thing(
+        id = "plane-legacy",
+        spec = listOf(
+          Spec(key = "tail_number", value_ = "N12345"),
+          Spec(key = "make", value_ = "Cessna"),
+          Spec(key = "model", value_ = "172"),
+        ),
+      )
+      val planeBundle = ThingBundle(
+        thing = airplane,
+        logs = emptyList(),
+        tasks = listOf(
+          MaintenanceTask(
+            id = "ad-1",
+            title = "Seat Track AD",
+            type = ComplianceType.COMPLIANCE_TYPE_AIRWORTHINESS_DIRECTIVE,
+          )
+        ),
+        dueByTaskId = emptyMap(),
+        lastCompliedByTaskId = emptyMap(),
+        squawks = listOf(aogSquawk),
+        tasksById = emptyMap(),
+        squawksById = mapOf(aogSquawk.id to aogSquawk),
+        techniciansById = emptyMap(),
+      )
+      val planeEntries = LogbookExportArchiveBuilder(
+        templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      ).buildEntries(
+        request = ExportRequest(
+          thingIds = listOf(ThingId(airplane.id)),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        bundles = listOf(planeBundle),
+        attachmentManifests = emptyMap(),
+        generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+        timeZone = TimeZone.UTC,
+      ).associate { it.path to it.bytes.decodeToString() }
+      val planeTasksCsv =
+        planeEntries.entries.first { it.key.endsWith("10_Tasks.csv") }.value
+      val planeSquawksCsv =
+        planeEntries.entries.first { it.key.endsWith("11_Squawks.csv") }.value
+      assertThat(planeTasksCsv).contains("Airworthiness Directive")
+      assertThat(planeTasksCsv).contains("Task Details")
+      assertThat(planeSquawksCsv).contains(",AOG,")
+    }
+
+  @Test
+  fun legacyNonBlankComplianceMeterAndCertDataStillSurfacesWhenTemplateCapabilitiesAreOff() =
+    runTest {
+      val legacyTask = MaintenanceTask(
+        id = "legacy-home-task",
+        title = "Boiler Recall",
+        type = ComplianceType.COMPLIANCE_TYPE_AIRWORTHINESS_DIRECTIVE,
+        reference_number = "REC-42",
+        compliance_authority = "CPSC",
+        compliance_details = "Replace valve",
+        rules = listOf(
+          InspectionRule(
+            meter_rule = MeterRule(
+              meter_key = MeterKeys.ODOMETER,
+              interval = 100f,
+            )
+          )
+        ),
+      )
+      val legacyLog = MaintenanceLog(
+        id = "legacy-log",
+        inspection_ids = listOf(legacyTask.id),
+        readings = listOf(MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 123.0)),
+      )
+      val legacyHome = entries(
+        thing = home(),
+        template = CanonicalTemplates.HOME,
+        logs = listOf(legacyLog),
+        tasks = listOf(legacyTask),
+        dueByTaskId = mapOf(
+          legacyTask.id to DueMetadata(
+            nextDueEngine = 200f,
+            nextDueMeterKey = MeterKeys.ODOMETER,
+          )
+        ),
+        lastCompliedByTaskId = mapOf(legacyTask.id to legacyLog),
+      )
+      val homeTasksCsv =
+        legacyHome.entries.first { it.key.endsWith("10_Maintenance_Tasks.csv") }.value
+      val homeLogsCsv =
+        legacyHome.entries.first { it.key.endsWith("01_Work_Logs.csv") }.value
+
+      assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
+        "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
+          "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes," +
+          "Maintenance Task Details"
+      )
+      assertThat(homeTasksCsv).contains("Mandatory")
+      assertThat(homeTasksCsv).contains("REC-42")
+      assertThat(homeTasksCsv).contains("CPSC")
+      assertThat(homeTasksCsv).contains("Replace valve")
+      assertThat(homeLogsCsv).contains("Reference Numbers")
+
+      // Bike technician with a recorded certification still surfaces cert columns.
+      val certifiedPerson = Technician(
+        id = "bike-cert-tech",
+        name = "Morgan",
+        certifications = listOf(Certification(label = "Shimano Tech", number = "ST-9")),
+      )
+      val bikeWithCert = entries(
+        thing = Thing(id = "bike-cert", name = "Road"),
+        template = CanonicalTemplates.BIKE,
+        logs = listOf(MaintenanceLog(id = "bcl-1", technician_id = certifiedPerson.id)),
+        techniciansById = mapOf(certifiedPerson.id to certifiedPerson),
+      )
+      assertThat(
+        bikeWithCert.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
+      ).contains("Shimano Tech,ST-9")
+      assertThat(
+        bikeWithCert.entries.first { it.key.endsWith("20_People.csv") }.value
+      ).contains("Name,Cert Type,Cert #,Cert Expiration")
+    }
 
 }

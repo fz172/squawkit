@@ -626,11 +626,16 @@ internal fun abbreviatePdfHeader(header: String): String =
     "Next Due - Meter" -> "Next Meter"
     "Addressed By - Date" -> "Addr. Date"
     else -> {
-      ENGINE_NUMBERED_TIME_REGEX.matchEntire(header)
-        ?.let { "Eng ${it.groupValues[1]} Time" }
-        ?: PROP_NUMBERED_TIME_REGEX.matchEntire(header)
-          ?.let { "Prop ${it.groupValues[1]} Time" }
-        ?: header
+      when {
+        header.endsWith(" Details") -> "Details"
+        else -> {
+          ENGINE_NUMBERED_TIME_REGEX.matchEntire(header)
+            ?.let { "Eng ${it.groupValues[1]} Time" }
+            ?: PROP_NUMBERED_TIME_REGEX.matchEntire(header)
+              ?.let { "Prop ${it.groupValues[1]} Time" }
+            ?: header
+        }
+      }
     }
   }
 
@@ -668,10 +673,11 @@ internal fun pdfColumnWeight(header: String): Float =
       header.contains("Reference", ignoreCase = true) -> 1.15f
       header.contains("Title", ignoreCase = true) -> 1.8f
       header.contains("Date", ignoreCase = true) -> 1.1f
+      header.contains("Odometer", ignoreCase = true) ||
+        header.contains("Distance", ignoreCase = true) -> 1.1f
+
       header.contains("Time", ignoreCase = true) ||
         header.contains("Hours", ignoreCase = true) ||
-        header.contains("Odometer", ignoreCase = true) ||
-        header.contains("Distance", ignoreCase = true) ||
         header.contains("Meter", ignoreCase = true) -> 0.95f
 
       header.contains("Status", ignoreCase = true) ||

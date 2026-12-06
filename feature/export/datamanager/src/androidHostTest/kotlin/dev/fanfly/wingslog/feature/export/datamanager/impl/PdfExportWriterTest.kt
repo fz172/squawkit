@@ -212,6 +212,8 @@ class PdfExportWriterTest {
       "Ref #",
       "Issues Addressed",
       "Mechanic",
+      "Cert",
+      "Cert #",
       "Attachments",
     ).inOrder()
     assertThat(carHeaders["10 Services"]).containsExactly(
@@ -250,9 +252,20 @@ class PdfExportWriterTest {
       "Services Completed",
       "Issues Addressed",
       "Mechanic",
+      "Cert",
+      "Cert #",
       "Attachments",
     ).inOrder()
-    assertThat(boatHeaders["10 Services"]).hasSize(12)
+    assertThat(boatHeaders["10 Services"]).containsExactly(
+      "Title",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+    ).inOrder()
     assertThat(boatHeaders["11 Issues"]).hasSize(6)
 
     val bikeHeaders = extractAllSectionHeaders(
@@ -271,7 +284,16 @@ class PdfExportWriterTest {
       "Person",
       "Attachments",
     ).inOrder()
-    assertThat(bikeHeaders["10 Services"]).hasSize(12)
+    assertThat(bikeHeaders["10 Services"]).containsExactly(
+      "Title",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+    ).inOrder()
     assertThat(bikeHeaders["11 Issues"]).hasSize(6)
 
     val homeHeaders = extractAllSectionHeaders(
@@ -286,25 +308,21 @@ class PdfExportWriterTest {
       "Maintenance Tasks Completed",
       "Attention Items Addressed",
       "Person",
+      "Cert",
+      "Cert #",
       "Attachments",
     ).inOrder()
     assertThat(homeHeaders["10 Maintenance Tasks"]).containsExactly(
       "Title",
-      "Type",
-      "Ref #",
-      "Auth.",
       "Schedule",
       "Last Date",
-      "Last Meter",
       "Next Date",
-      "Next Meter",
       "One-Time",
       "Notes",
-      "Details",
     ).inOrder()
     assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Comp.")
-    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Last Hrs")
-    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Next Hrs")
+    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Last Meter")
+    assertThat(homeHeaders["10 Maintenance Tasks"]).doesNotContain("Next Meter")
 
     val customHeaders = extractAllSectionHeaders(
       buildPdfText(
@@ -322,17 +340,11 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(customHeaders["10 Tasks"]).containsExactly(
       "Title",
-      "Type",
-      "Ref #",
-      "Auth.",
       "Schedule",
       "Last Date",
-      "Last Meter",
       "Next Date",
-      "Next Meter",
       "One-Time",
       "Notes",
-      "Details",
     ).inOrder()
   }
 
