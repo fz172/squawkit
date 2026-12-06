@@ -911,29 +911,48 @@ class LogbookExportArchiveBuilder(
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
+      val template = bundle.thing.template
+      val lexicon = bundle.lexicon()
+      val usesLogbook = bundle.usesLogbookLayout()
       // Airframe / engine / propeller is `ComponentType`, and no preset outside aviation has parts
       // that enum can name — so on a car or a house the column could only ever read "Airframe" for
       // every row, which is a column of noise rather than data (#732).
-      val showComponent = bundle.thing.template.usesComponentTypes
+      val showComponent = template.usesComponentTypes
+      val complianceEnabled = template == null || template.capabilities?.compliance == true
+      val metersEnabled = template == null || template.capabilities?.meters == true
+      val showType = complianceEnabled || bundle.tasks.any {
+        it.type != ComplianceType.COMPLIANCE_TYPE_ROUTINE_INSPECTION
+      }
+      val showReference = complianceEnabled || bundle.tasks.any { it.reference_number.isNotBlank() }
+      val showAuthority = complianceEnabled || bundle.tasks.any { it.compliance_authority.isNotBlank() }
+      val showLastMeter = metersEnabled || bundle.tasks.any { task ->
+        val taskMeterKey = meterKeyFor(task.component, task.rules)
+        bundle.lastCompliedByTaskId[task.id]?.readingFor(taskMeterKey) != null
+      }
+      val showNextMeter = metersEnabled || bundle.tasks.any { task ->
+        bundle.dueByTaskId[task.id]?.nextDueEngine?.let { it > 0f } == true
+      }
+      val showDetails = complianceEnabled || bundle.tasks.any { it.compliance_details.isNotBlank() }
+      val detailsHeader = if (usesLogbook) {
+        "Task Details"
+      } else {
+        "${LexiconFormatter.titleCase(lexicon.task ?: GenericLexicon.LEXICON.task!!)} Details"
+      }
       add(
         buildList {
           add("Title")
           if (showComponent) add("Component")
-          addAll(
-            listOf(
-              "Type",
-              "Reference #",
-              "Authority",
-              "Schedule",
-              "Last Complied - Date",
-              "Last Complied - Meter",
-              "Next Due - Date",
-              "Next Due - Meter",
-              "One-Time",
-              "Notes",
-              "Task Details",
-            )
-          )
+          if (showType) add("Type")
+          if (showReference) add("Reference #")
+          if (showAuthority) add("Authority")
+          add("Schedule")
+          add("Last Complied - Date")
+          if (showLastMeter) add("Last Complied - Meter")
+          add("Next Due - Date")
+          if (showNextMeter) add("Next Due - Meter")
+          add("One-Time")
+          add("Notes")
+          if (showDetails) add(detailsHeader)
         }
       )
       bundle.tasks.forEach { task ->
@@ -946,24 +965,27 @@ class LogbookExportArchiveBuilder(
           buildList {
             add(task.title)
             if (showComponent) add(task.component.label())
-            addAll(
-              listOf(
-                task.type.label(),
-                task.reference_number,
-                task.compliance_authority,
-                task.rules.scheduleLabel(bundle),
-                (lastLog?.timestamp).date(timeZone),
+            if (showType) add(task.type.label(lexicon, usesLogbook))
+            if (showReference) add(task.reference_number)
+            if (showAuthority) add(task.compliance_authority)
+            add(task.rules.scheduleLabel(bundle))
+            add((lastLog?.timestamp).date(timeZone))
+            if (showLastMeter) {
+              add(
                 lastLog?.readingFor(taskMeterKey)
-                  .meterCell(bundle, taskMeterKey),
-                due?.nextDueDate?.toString()
-                  .orEmpty(),
-                due?.nextDueEngine?.toDouble()
-                  .meterCell(bundle, due?.nextDueMeterKey ?: taskMeterKey),
-                if (task.is_one_time) "Yes" else "No",
-                task.notes,
-                task.compliance_details,
+                  .meterCell(bundle, taskMeterKey)
               )
-            )
+            }
+            add(due?.nextDueDate?.toString().orEmpty())
+            if (showNextMeter) {
+              add(
+                due?.nextDueEngine?.toDouble()
+                  .meterCell(bundle, due?.nextDueMeterKey ?: taskMeterKey)
+              )
+            }
+            add(if (task.is_one_time) "Yes" else "No")
+            add(task.notes)
+            if (showDetails) add(task.compliance_details)
           }
         )
       }
@@ -974,6 +996,7 @@ class LogbookExportArchiveBuilder(
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
+      val lexicon = bundle.lexicon()
       // No Component or Component Serial columns, on any preset (#748).
       //
       // Unconditional rather than gated the way the compliance table's is, because a squawk has
@@ -997,7 +1020,7 @@ class LogbookExportArchiveBuilder(
             squawk.created_at.date(timeZone),
             squawk.title,
             squawk.description,
-            squawk.priority.label(),
+            squawk.priority.label(lexicon),
             squawk.statusLabel(),
             squawk.actionDate(bundle, timeZone),
           )
@@ -1010,16 +1033,24 @@ class LogbookExportArchiveBuilder(
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
-      add(listOf("Name", "Cert Type", "Cert #", "Cert Expiration"))
+      val showCertifications = bundle.shouldShowCertifications()
+      add(
+        if (showCertifications) listOf("Name", "Cert Type", "Cert #", "Cert Expiration")
+        else listOf("Name")
+      )
       bundle.techniciansById.values.sortedBy { it.name }
         .forEach { technician ->
           add(
-            listOf(
-              technician.name,
-              technician.certTypeLabel(),
-              technician.certNumbers(),
-              technician.certExpirations(timeZone),
-            )
+            if (showCertifications) {
+              listOf(
+                technician.name,
+                technician.certTypeLabel(),
+                technician.certNumbers(),
+                technician.certExpirations(timeZone),
+              )
+            } else {
+              listOf(technician.name)
+            }
           )
         }
     }
@@ -1685,8 +1716,11 @@ class LogbookExportArchiveBuilder(
       // ComponentType cannot name a part outside aviation.
       val showComponent = bundle.logs.any { it.component_serial.isNotBlank() }
       // A reference number is an AD or a service bulletin. A preset with compliance off has no
-      // field that fills one, so the column could only ever be empty.
-      val showReferences = template?.capabilities?.compliance == true
+      // field that fills one, so the column could only ever be empty unless legacy data exists.
+      val showReferences =
+        template?.capabilities?.compliance == true ||
+          bundle.logs.any { it.referenceNumbers(bundle).isNotBlank() }
+      val showCertifications = bundle.shouldShowCertifications()
       val taskWord = LexiconFormatter.titleCasePlural(
         lexicon.task ?: GenericLexicon.LEXICON.task!!
       )
@@ -1708,6 +1742,10 @@ class LogbookExportArchiveBuilder(
           if (showReferences) add("Reference Numbers")
           add("$squawkWord Addressed")
           add(personWord)
+          if (showCertifications) {
+            add("Cert Type")
+            add("Cert #")
+          }
           add("Attachments")
         }
       )
@@ -1728,6 +1766,10 @@ class LogbookExportArchiveBuilder(
             if (showReferences) add(log.referenceNumbers(bundle))
             add(log.squawkTitles(bundle))
             add(technician?.name.orEmpty())
+            if (showCertifications) {
+              add(technician.certTypeLabel())
+              add(technician.certNumbers())
+            }
             add(log.attachments.attachmentCell(attachments, bundle))
           }
         )
@@ -1735,7 +1777,13 @@ class LogbookExportArchiveBuilder(
     }
 
   private fun ThingBundle.lexicon(): Lexicon =
-    templateRegistry.lexiconFor(thing.template)
+    templateRegistry.lexiconFor(thing.templateOf())
+
+  private fun ThingBundle.shouldShowCertifications(): Boolean =
+    usesLogbookLayout() ||
+      thing.template?.certifications.orEmpty().isNotEmpty() ||
+      techniciansById.values.any { it.resolvedCertifications().isNotEmpty() } ||
+      logs.any { it.resolveTechnician(this)?.resolvedCertifications().orEmpty().isNotEmpty() }
 
   /** A lexicon word as a path segment — "Service Records" -> "Service_Records". */
   private fun String.fileToken(): String =
@@ -1938,19 +1986,30 @@ class LogbookExportArchiveBuilder(
       ComponentType.COMPONENT_UNKNOWN -> "Unknown"
     }
 
-  private fun ComplianceType.label(): String =
+  private fun ComplianceType.label(
+    lexicon: Lexicon,
+    usesLogbookLayout: Boolean,
+  ): String =
     when (this) {
-      ComplianceType.COMPLIANCE_TYPE_ROUTINE_INSPECTION -> "Routine Inspection"
-      ComplianceType.COMPLIANCE_TYPE_SERVICE_BULLETIN -> "Service Bulletin"
-      ComplianceType.COMPLIANCE_TYPE_AIRWORTHINESS_DIRECTIVE -> "Airworthiness Directive"
+      ComplianceType.COMPLIANCE_TYPE_ROUTINE_INSPECTION ->
+        if (usesLogbookLayout) "Routine Inspection"
+        else LexiconFormatter.titleCase(lexicon.task ?: GenericLexicon.LEXICON.task!!)
+
+      ComplianceType.COMPLIANCE_TYPE_SERVICE_BULLETIN ->
+        lexicon.compliance_advisory?.singular?.takeIf { it.isNotBlank() } ?: "Advisory"
+
+      ComplianceType.COMPLIANCE_TYPE_AIRWORTHINESS_DIRECTIVE ->
+        lexicon.compliance_mandatory?.singular?.takeIf { it.isNotBlank() } ?: "Mandatory"
     }
 
-  private fun SquawkPriority.label(): String =
+  private fun SquawkPriority.label(lexicon: Lexicon): String =
     when (this) {
       SquawkPriority.SQUAWK_PRIORITY_LOW -> "Low"
       SquawkPriority.SQUAWK_PRIORITY_MEDIUM -> "Medium"
       SquawkPriority.SQUAWK_PRIORITY_HIGH -> "High"
-      SquawkPriority.SQUAWK_PRIORITY_AOG -> "AOG"
+      SquawkPriority.SQUAWK_PRIORITY_AOG ->
+        LexiconFormatter.titleCase(lexicon.down_status.ifBlank { GenericLexicon.LEXICON.down_status })
+
       SquawkPriority.SQUAWK_PRIORITY_UNKNOWN -> "Unknown"
     }
 
