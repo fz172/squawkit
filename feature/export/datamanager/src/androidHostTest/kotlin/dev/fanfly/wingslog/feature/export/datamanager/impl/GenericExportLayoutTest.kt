@@ -9,7 +9,10 @@ import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Capabilities
 import dev.fanfly.wingslog.thing.Component
+import dev.fanfly.wingslog.thing.ComponentSlot
+import dev.fanfly.wingslog.thing.ExportLayout
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.MeterReading
@@ -21,6 +24,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import com.squareup.wire.Instant as WireInstant
 
 /**
@@ -51,7 +56,17 @@ class GenericExportLayoutTest {
     logs: List<MaintenanceLog> = emptyList(),
     manualReadings: List<ManualMeterReading> = emptyList(),
     squawks: List<Squawk> = emptyList(),
-  ): Map<String, String> {
+  ): Map<String, String> =
+    rawEntries(thing, template, logs, manualReadings, squawks)
+      .mapValues { (_, bytes) -> bytes.decodeToString() }
+
+  private suspend fun rawEntries(
+    thing: Thing,
+    template: ThingTemplate,
+    logs: List<MaintenanceLog> = emptyList(),
+    manualReadings: List<ManualMeterReading> = emptyList(),
+    squawks: List<Squawk> = emptyList(),
+  ): Map<String, ByteArray> {
     val bundle = ThingBundle(
       thing = ThingInflater.inflate(thing, template),
       logs = logs,
@@ -78,8 +93,18 @@ class GenericExportLayoutTest {
       generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
       timeZone = TimeZone.UTC,
     )
-      .associate { it.path to it.bytes.decodeToString() }
+      .associate { it.path to it.bytes }
   }
+
+  private fun readZipEntries(bytes: ByteArray): Map<String, String> =
+    buildMap {
+      ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+        while (true) {
+          val entry = zip.nextEntry ?: break
+          put(entry.name, zip.readBytes().decodeToString())
+        }
+      }
+    }
 
   private fun car() = Thing(
     id = "car-1",
@@ -637,5 +662,320 @@ class GenericExportLayoutTest {
         "Date,Engine Hours (hrs),Work Description"
       )
     }
+
+  @Test
+  fun carExportsComponentsAndSpecsAcrossCsvXlsxAndPdf() = runTest {
+    val vehicle = car().copy(
+      components = listOf(
+        // Entered out of order; export should sort tires by template chipOrder.
+        Component(
+          slot_key = "tire",
+          make = "Michelin",
+          model = "Compact Spare",
+          spec = listOf(
+            Spec(key = "position", value_ = "Spare"),
+            Spec(key = "psi", value_ = "60"),
+          ),
+        ),
+        Component(
+          slot_key = "tire",
+          make = "Michelin",
+          model = "Pilot Sport 4",
+          spec = listOf(
+            Spec(key = "position", value_ = "Rear Right"),
+            Spec(key = "psi", value_ = "33"),
+          ),
+        ),
+        Component(
+          slot_key = "tire",
+          make = "Michelin",
+          model = "Pilot Sport 4",
+          spec = listOf(
+            Spec(key = "position", value_ = "Front Left"),
+            Spec(key = "psi", value_ = "35"),
+          ),
+        ),
+        Component(
+          slot_key = "tire",
+          make = "Michelin",
+          model = "Pilot Sport 4",
+          spec = listOf(
+            Spec(key = "position", value_ = "Rear Left"),
+            Spec(key = "psi", value_ = "33"),
+          ),
+        ),
+        Component(
+          slot_key = "tire",
+          make = "Michelin",
+          model = "Pilot Sport 4",
+          spec = listOf(
+            Spec(key = "position", value_ = "Front Right"),
+            Spec(key = "psi", value_ = "35"),
+          ),
+        ),
+        Component(
+          slot_key = "engine",
+          make = "Honda",
+          model = "K20C2",
+          serial = "ENG-CIVIC-1",
+          spec = listOf(
+            Spec(key = "displacement", value_ = "2.0L", label = "Displacement"),
+          ),
+        ),
+      ),
+    )
+
+    val allRaw = rawEntries(vehicle, CanonicalTemplates.AUTOMOTIVE)
+    val componentsCsv =
+      allRaw.entries.first { it.key.endsWith("00b_Components.csv") }.value.decodeToString()
+    val workbookEntries = readZipEntries(
+      allRaw.entries.first { it.key.endsWith(".xlsx") }.value
+    )
+    val pdfText = allRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+    val lines = componentsCsv.trimEnd().lines()
+    assertThat(lines[0]).isEqualTo("Slot,Name,Make,Model,Serial,Position,Normal PSI,Displacement")
+    assertThat(lines[1]).isEqualTo("Engine,Engine,Honda,K20C2,ENG-CIVIC-1,,,2.0L")
+    assertThat(lines[2]).isEqualTo("Tire,Front Left,Michelin,Pilot Sport 4,,Front Left,35,")
+    assertThat(lines[3]).isEqualTo("Tire,Front Right,Michelin,Pilot Sport 4,,Front Right,35,")
+    assertThat(lines[4]).isEqualTo("Tire,Rear Left,Michelin,Pilot Sport 4,,Rear Left,33,")
+    assertThat(lines[5]).isEqualTo("Tire,Rear Right,Michelin,Pilot Sport 4,,Rear Right,33,")
+    assertThat(lines[6]).isEqualTo("Tire,Spare,Michelin,Compact Spare,,Spare,60,")
+
+    assertThat(workbookEntries["xl/workbook.xml"]).contains("<sheet name=\"00b Components\"")
+    val workbookText = workbookEntries.values.joinToString("\n")
+    assertThat(workbookText).contains("Front Left")
+    assertThat(workbookText).contains("ENG-CIVIC-1")
+    assertThat(workbookText).contains("60")
+
+    assertThat(pdfText).contains("(Engine)")
+    assertThat(pdfText).contains("(Displacement)")
+    assertThat(pdfText).contains("(2.0L)")
+    assertThat(pdfText).contains("(Front Left Tire)")
+    assertThat(pdfText).contains("(Front Right Tire)")
+    assertThat(pdfText).contains("(Rear Left Tire)")
+    assertThat(pdfText).contains("(Rear Right Tire)")
+    assertThat(pdfText).contains("(Spare Tire)")
+    assertThat(pdfText).contains("(Normal PSI)")
+    assertThat(pdfText).contains("(35)")
+    assertThat(pdfText).contains("(60)")
+    val frontLeftIndex = pdfText.indexOf("(Front Left Tire)")
+    val rearRightIndex = pdfText.indexOf("(Rear Right Tire)")
+    val spareIndex = pdfText.indexOf("(Spare Tire)")
+    assertThat(frontLeftIndex).isLessThan(rearRightIndex)
+    assertThat(rearRightIndex).isLessThan(spareIndex)
+    val spareSection = pdfText.substring(spareIndex)
+    assertThat(spareSection.substringBefore("Compact Spare")).doesNotContain("(Serial)")
+  }
+
+  @Test
+  fun boatExportsAllFourComponentSlotsAcrossCsvXlsxAndPdf() = runTest {
+    val boat = Thing(
+      id = "boat-all-slots",
+      name = "Sea Ray 350",
+      components = listOf(
+        Component(
+          slot_key = "propulsion",
+          label = "Port",
+          make = "MerCruiser",
+          model = "6.2L",
+          serial = "MC-PORT",
+        ),
+        Component(
+          slot_key = "propulsion",
+          label = "Starboard",
+          make = "MerCruiser",
+          model = "6.2L",
+          serial = "MC-STBD",
+        ),
+        Component(
+          slot_key = "electrical_safety",
+          label = "VHF Radio",
+          make = "Garmin",
+          model = "VHF 215",
+          serial = "GAR-215",
+        ),
+        Component(
+          slot_key = "electrical_safety",
+          label = "EPIRB",
+          make = "ACR",
+          model = "GlobalFix",
+          serial = "ACR-99",
+        ),
+        Component(
+          slot_key = "steering",
+          make = "SeaStar",
+          model = "Hydraulic",
+          serial = "SS-1",
+        ),
+        Component(
+          slot_key = "rigging",
+          make = "Selden",
+          model = "Mast",
+          serial = "SEL-7",
+        ),
+      ),
+    )
+
+    val allRaw = rawEntries(boat, CanonicalTemplates.BOAT)
+    val componentsCsv =
+      allRaw.entries.first { it.key.endsWith("00b_Components.csv") }.value.decodeToString()
+    val workbookEntries = readZipEntries(
+      allRaw.entries.first { it.key.endsWith(".xlsx") }.value
+    )
+    val pdfText = allRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+    assertThat(componentsCsv).contains("Slot,Name,Make,Model,Serial")
+    assertThat(componentsCsv).contains("Propulsion,Port,MerCruiser,6.2L,MC-PORT")
+    assertThat(componentsCsv).contains("Propulsion,Starboard,MerCruiser,6.2L,MC-STBD")
+    assertThat(componentsCsv).contains("Electrical & Safety,VHF Radio,Garmin,VHF 215,GAR-215")
+    assertThat(componentsCsv).contains("Electrical & Safety,EPIRB,ACR,GlobalFix,ACR-99")
+    assertThat(componentsCsv).contains("Steering,Steering,SeaStar,Hydraulic,SS-1")
+    assertThat(componentsCsv).contains("Rigging,Rigging,Selden,Mast,SEL-7")
+
+    assertThat(workbookEntries["xl/workbook.xml"]).contains("<sheet name=\"00b Components\"")
+    val workbookText = workbookEntries.values.joinToString("\n")
+    assertThat(workbookText).contains("VHF Radio")
+    assertThat(workbookText).contains("Selden")
+
+    assertThat(pdfText).contains("(Port \\(Propulsion\\))")
+    assertThat(pdfText).contains("(Starboard \\(Propulsion\\))")
+    assertThat(pdfText).contains("(VHF Radio \\(Electrical & Safety\\))")
+    assertThat(pdfText).contains("(EPIRB \\(Electrical & Safety\\))")
+    assertThat(pdfText).contains("(Steering)")
+    assertThat(pdfText).contains("(Rigging)")
+  }
+
+  @Test
+  fun bikeExportsDrivetrainAndChipOrderedWheelsWithPsiAcrossCsvXlsxAndPdf() = runTest {
+    val bike = Thing(
+      id = "bike-all-parts",
+      name = "Trek Checkpoint",
+      components = listOf(
+        Component(
+          slot_key = "wheel",
+          make = "Bontrager",
+          model = "Paradigm",
+          spec = listOf(
+            Spec(key = "position", value_ = "Rear"),
+            Spec(key = "psi", value_ = "42"),
+          ),
+        ),
+        Component(
+          slot_key = "wheel",
+          make = "Bontrager",
+          model = "Paradigm",
+          spec = listOf(
+            Spec(key = "position", value_ = "Front"),
+            Spec(key = "psi", value_ = "40"),
+          ),
+        ),
+        Component(
+          slot_key = "drivetrain",
+          make = "Shimano",
+          model = "GRX 810",
+          serial = "GRX-123",
+        ),
+      ),
+    )
+
+    val allRaw = rawEntries(bike, CanonicalTemplates.BIKE)
+    val componentsCsv =
+      allRaw.entries.first { it.key.endsWith("00b_Components.csv") }.value.decodeToString()
+    val workbookEntries = readZipEntries(
+      allRaw.entries.first { it.key.endsWith(".xlsx") }.value
+    )
+    val pdfText = allRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+    val lines = componentsCsv.trimEnd().lines()
+    assertThat(lines[0]).isEqualTo("Slot,Name,Make,Model,Serial,Position,Normal PSI")
+    assertThat(lines[1]).isEqualTo("Drivetrain,Drivetrain,Shimano,GRX 810,GRX-123,,")
+    assertThat(lines[2]).isEqualTo("Wheel,Front,Bontrager,Paradigm,,Front,40")
+    assertThat(lines[3]).isEqualTo("Wheel,Rear,Bontrager,Paradigm,,Rear,42")
+
+    assertThat(workbookEntries["xl/workbook.xml"]).contains("<sheet name=\"00b Components\"")
+    assertThat(pdfText).contains("(Drivetrain)")
+    assertThat(pdfText).contains("(Front Wheel)")
+    assertThat(pdfText).contains("(Rear Wheel)")
+    assertThat(pdfText.indexOf("(Front Wheel)")).isLessThan(pdfText.indexOf("(Rear Wheel)"))
+    assertThat(pdfText).contains("(40)")
+    assertThat(pdfText).contains("(42)")
+  }
+
+  @Test
+  fun genericComponentsWalkNestedChildrenAndSkipWhenDisabledOrEmpty() = runTest {
+    val nestedTemplate = ThingTemplate(
+      id = "custom_machine",
+      display_name = "Machine",
+      capabilities = Capabilities(
+        components = true,
+        export_layout = ExportLayout.EXPORT_LAYOUT_GENERIC,
+      ),
+      component_slots = listOf(
+        ComponentSlot(
+          slot_key = "assembly",
+          label = "Assembly",
+          children = listOf(
+            ComponentSlot(
+              slot_key = "bearing",
+              label = "Bearing",
+              repeatable = true,
+              spec_fields = emptyList(),
+            )
+          ),
+        )
+      ),
+    )
+    val machine = Thing(
+      id = "machine-1",
+      name = "CNC Mill",
+      components = listOf(
+        Component(
+          slot_key = "assembly",
+          label = "Spindle",
+          make = "Haas",
+          model = "HS-1",
+          serial = "SP-01",
+          children = listOf(
+            Component(
+              slot_key = "bearing",
+              label = "Upper Ceramic",
+              make = "SKF",
+              model = "7014C",
+              serial = "SKF-9",
+            )
+          ),
+        )
+      ),
+    )
+
+    val nestedEntries = entries(machine, nestedTemplate)
+    val nestedComponentsCsv =
+      nestedEntries.entries.first { it.key.endsWith("00b_Components.csv") }.value
+    val nestedPdf = nestedEntries.entries.first { it.key.endsWith(".pdf") }.value
+
+    assertThat(nestedComponentsCsv).contains("Slot,Name,Parent,Make,Model,Serial")
+    assertThat(nestedComponentsCsv).contains("Assembly,Spindle,,Haas,HS-1,SP-01")
+    assertThat(nestedComponentsCsv).contains("Bearing,Upper Ceramic,Spindle,SKF,7014C,SKF-9")
+    assertThat(nestedPdf).contains("(Spindle \\(Assembly\\))")
+    assertThat(nestedPdf).contains("(Upper Ceramic \\(Bearing\\))")
+    assertThat(nestedPdf).contains("(Parent)")
+    assertThat(nestedPdf).contains("(Spindle)")
+
+    // Skip when components capability is false (Home) or no components exist (empty Car).
+    val homeRaw = rawEntries(
+      home().copy(components = listOf(Component(slot_key = "extra", make = "Ignored"))),
+      CanonicalTemplates.HOME,
+    )
+    assertThat(homeRaw.keys.none { it.endsWith("00b_Components.csv") }).isTrue()
+    val homeWorkbook = readZipEntries(homeRaw.entries.first { it.key.endsWith(".xlsx") }.value)
+    assertThat(homeWorkbook["xl/workbook.xml"]).doesNotContain("00b Components")
+
+    val emptyCarRaw = rawEntries(car(), CanonicalTemplates.AUTOMOTIVE)
+    assertThat(emptyCarRaw.keys.none { it.endsWith("00b_Components.csv") }).isTrue()
+    val emptyCarWorkbook =
+      readZipEntries(emptyCarRaw.entries.first { it.key.endsWith(".xlsx") }.value)
+    assertThat(emptyCarWorkbook["xl/workbook.xml"]).doesNotContain("00b Components")
+  }
 
 }
