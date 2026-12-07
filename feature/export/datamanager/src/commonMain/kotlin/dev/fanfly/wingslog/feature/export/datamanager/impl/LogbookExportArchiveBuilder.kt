@@ -99,6 +99,7 @@ class LogbookExportArchiveBuilder(
   private val readmeTemplate: String = GENERATED_EXPORT_README_TEMPLATE,
   private val xlsxWorkbookWriter: XlsxWorkbookWriter = XlsxWorkbookWriter(),
   private val thingPdfWriter: ThingPdfWriter = PdfExportWriter(),
+  private val manifestWriter: ExportManifestWriter = ExportManifestWriter(),
 ) {
 
   /**
@@ -138,6 +139,18 @@ class LogbookExportArchiveBuilder(
         request = request,
         generatedAt = generatedAt,
         timeZone = timeZone,
+      ),
+    )
+    entries += textEntry(
+      "manifest.json",
+      manifestWriter.write(
+        buildManifest(
+          thingExports = thingExports,
+          formats = formats,
+          request = request,
+          generatedAt = generatedAt,
+          timeZone = timeZone,
+        )
       ),
     )
     thingExports.forEach { export ->
@@ -1546,6 +1559,7 @@ class LogbookExportArchiveBuilder(
       if (ExportFormat.XLSX in formats) {
         add("  - `SquawkIt_Logs_*.xlsx` contains that ${vocab.singular}'s workbook export.")
       }
+      add("- `manifest.json` contains machine-readable export metadata, table index, and attachment checksums.")
     }.joinToString("\n")
 
     val formatSections = buildList {
@@ -1695,6 +1709,128 @@ class LogbookExportArchiveBuilder(
         "attachment_notes" to attachmentNotes,
       )
     )
+  }
+
+  private fun buildManifest(
+    thingExports: List<ThingExport>,
+    formats: Set<ExportFormat>,
+    request: ExportRequest,
+    generatedAt: LocalDateTime,
+    timeZone: TimeZone,
+  ): ExportArchiveManifest {
+    val orderedFormats = listOf(ExportFormat.CSV, ExportFormat.XLSX, ExportFormat.PDF)
+      .filter { it in formats }
+      .map { it.name }
+    val dateRange = when (val range = request.dateRange) {
+      ExportDateRange.AllTime -> ManifestDateRange(
+        kind = "ALL_TIME",
+        label = range.label(),
+      )
+
+      is ExportDateRange.LastNMonths -> ManifestDateRange(
+        kind = "LAST_N_MONTHS",
+        label = range.label(),
+        months = range.months,
+      )
+
+      is ExportDateRange.Custom -> ManifestDateRange(
+        kind = "CUSTOM",
+        label = range.label(),
+        start = range.start.toString(),
+        end = range.endInclusive.toString(),
+      )
+    }
+    return ExportArchiveManifest(
+      generatedAt = generatedAt.isoTimestamp(),
+      timeZone = timeZone.id,
+      appVersion = appVersion,
+      dateRange = dateRange,
+      formats = orderedFormats,
+      includeRawDataLogs = request.includeRawDataLogs,
+      things = thingExports.map { export ->
+        val thing = export.bundle.thing
+        val folder = thing.folderName()
+        val template = thing.templateOf()
+        val attachments = (
+          export.bundle.logs.flatMap { it.attachments } +
+            export.bundle.tasks.flatMap { it.attachments } +
+            export.bundle.squawks.flatMap { it.attachments }
+          )
+          .distinctBy { Triple(it.id, it.url, it.open_page) }
+          .map { att ->
+            ManifestAttachment(
+              id = att.id,
+              name = att.name,
+              type = att.manifestType(),
+              mimeType = att.mime_type.takeIf { it.isNotBlank() },
+              sizeBytes = att.size_bytes,
+              sha256 = att.sha256.takeIf { it.isNotBlank() },
+              relativePath = export.attachments.byAttachmentId[att.id]?.let { payload ->
+                "$folder/${payload.relativePath}"
+              },
+              url = att.url.takeIf { it.isNotBlank() },
+              dataLogId = att.data_log_id?.value?.takeIf { it.isNotBlank() },
+              openPage = att.open_page,
+            )
+          }
+        val dataLogs = if (export.bundle.hasDataLogsSection()) {
+          export.bundle.dataLogs.map { dataLog ->
+            val id = dataLog.dataLogId.value
+            ManifestDataLog(
+              id = id,
+              fileName = dataLog.file_name.ifBlank { id },
+              sizeBytes = dataLog.raw_size_bytes,
+              sha256 = dataLog.raw_file?.sha256?.takeIf { it.isNotBlank() },
+              relativePath = export.dataLogs.byDataLogId[id]?.let { payload ->
+                "$folder/${payload.relativePath}"
+              },
+            )
+          }
+        } else {
+          emptyList()
+        }
+        ManifestThing(
+          id = thing.id,
+          folder = folder,
+          label = thing.displayLabel(template),
+          templateId = template.id,
+          templateVersion = template.version,
+          category = template.display_name.ifBlank { template.id },
+          workbookPath = if (ExportFormat.XLSX in formats) {
+            "$folder/${workbookFileName(export.bundle, generatedAt.date)}"
+          } else {
+            null
+          },
+          pdfPath = if (ExportFormat.PDF in formats) "$folder/$folder.pdf" else null,
+          tables = export.tables.map { table ->
+            ManifestTable(
+              sheetName = table.sheetName,
+              csvPath = if (ExportFormat.CSV in formats) "$folder/csv/${table.csvPath}" else null,
+              includeInPdf = table.includeInPdf,
+              rowCount = table.rows.size,
+            )
+          },
+          attachments = attachments,
+          dataLogs = dataLogs,
+          notes = export.attachments.notes + export.dataLogs.notes,
+        )
+      },
+    )
+  }
+
+  private fun LocalDateTime.isoTimestamp(): String =
+    "$date" +
+      "T${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}:${
+        second.toString().padStart(2, '0')
+      }"
+
+  private fun Attachment.manifestType(): String = when (type) {
+    AttachmentType.ATTACHMENT_TYPE_IMAGE -> "IMAGE"
+    AttachmentType.ATTACHMENT_TYPE_PDF -> "PDF"
+    AttachmentType.ATTACHMENT_TYPE_LINK -> "LINK"
+    AttachmentType.ATTACHMENT_TYPE_FILE -> "FILE"
+    AttachmentType.ATTACHMENT_TYPE_DATA_LOG -> "DATA_LOG"
+    AttachmentType.ATTACHMENT_TYPE_UNKNOWN -> "UNKNOWN"
   }
 
   private fun resolveReadmeVocabulary(thingExports: List<ThingExport>): ReadmeVocabulary {
