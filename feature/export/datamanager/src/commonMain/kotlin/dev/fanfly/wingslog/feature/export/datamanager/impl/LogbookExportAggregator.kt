@@ -86,12 +86,24 @@ class LogbookExportAggregator(
     val manualReadings = manualReadingsDeferred.await()
     val allTasks = tasksDeferred.await()
     val allSquawks = squawksDeferred.await()
+    val allLogsById = allLogs.associateBy { it.id }
 
     val logsInRange = allLogs
       .filter { log -> request.dateRange.includes(log.timestamp) }
       .sortedBy { it.timestamp?.getEpochSecond() ?: Long.MIN_VALUE }
     val squawksInRange = allSquawks
-      .filter { squawk -> request.dateRange.includes(squawk.created_at) }
+      .filter { squawk ->
+        request.dateRange.includes(squawk.created_at) ||
+          when {
+            squawk.addressed_by_log_id.isNotBlank() ->
+              request.dateRange.includes(allLogsById[squawk.addressed_by_log_id]?.timestamp)
+
+            squawk.dismiss_reason != SquawkDismissReason.SQUAWK_DISMISS_REASON_UNKNOWN ->
+              request.dateRange.includes(squawk.dismissed_at)
+
+            else -> false
+          }
+      }
       .let { squawks ->
         if (request.includeOpenSquawks) squawks else squawks.filter { it.isClosed() }
       }
@@ -152,6 +164,7 @@ class LogbookExportAggregator(
         .associate { it.dataLogId.value to it.duration_seconds },
       manualReadings = manualReadings,
       currentReadings = currentReadings,
+      logsById = allLogsById,
     )
   }
 

@@ -28,4 +28,6 @@ data class ThingBundle(
   val manualReadings: List<ManualMeterReading> = emptyList(),
   /** Canonical current meter readings computed from full log history + manual readings (#1468). */
   val currentReadings: List<CurrentReading> = emptyList(),
+  /** Full log index across all history so squawk action dates and addressing-log references resolve across date windows (#1476). */
+  val logsById: Map<String, MaintenanceLog> = logs.associateBy { it.id },
 )
