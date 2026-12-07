@@ -12,6 +12,7 @@ import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
 import dev.fanfly.wingslog.id.TechnicianId
 import dev.fanfly.wingslog.id.ThingId
@@ -95,20 +96,10 @@ class LogbookExportAggregator(
         if (request.includeOpenSquawks) squawks else squawks.filter { it.isClosed() }
       }
       .sortedBy { it.created_at?.getEpochSecond() ?: Long.MIN_VALUE }
-    // Tasks are a recurring program, not dated events, so a date range scopes them to the work
-    // actually recorded in that window: keep a task only if an in-range log complied with it.
-    // "All time" keeps the full program.
-    val tasksInRange = if (request.dateRange is ExportDateRange.AllTime) {
-      allTasks
-    } else {
-      val workedOnTaskIds = logsInRange.flatMap { it.inspection_ids }
-        .toSet()
-      allTasks.filter { it.id in workedOnTaskIds }
-    }
-    val techniciansById = resolveTechnicians(logsInRange)
-    // Next-due is a forward-looking fact, so it is computed from the full history; last-complied
-    // reflects the in-range compliance shown alongside the task.
-    val dueByTaskId = tasksInRange.associate { task ->
+    // Next-due and status are forward-looking facts, so they are computed across full history;
+    // non-AllTime exports keep tasks worked in range plus currently Overdue / Due Soon tasks so
+    // urgent active work is never silently dropped (#1475).
+    val allDueByTaskId = allTasks.associate { task ->
       task.id to taskDueManager.computeNextDue(
         task,
         allLogs,
@@ -116,8 +107,23 @@ class LogbookExportAggregator(
         manualReadings
       )
     }
+    val tasksInRange = if (request.dateRange is ExportDateRange.AllTime) {
+      allTasks
+    } else {
+      val workedOnTaskIds = logsInRange.flatMap { it.inspection_ids }
+        .toSet()
+      allTasks.filter { task ->
+        task.id in workedOnTaskIds ||
+          allDueByTaskId[task.id]?.status == DueStatus.OVERDUE ||
+          allDueByTaskId[task.id]?.status == DueStatus.DUE_SOON
+      }
+    }
+    val techniciansById = resolveTechnicians(logsInRange)
+    val dueByTaskId = tasksInRange.associate { task ->
+      task.id to allDueByTaskId.getValue(task.id)
+    }
     val lastCompliedByTaskId = tasksInRange.associate { task ->
-      task.id to logsInRange
+      task.id to allLogs
         .filter { log -> task.id in log.inspection_ids }
         .maxByOrNull { log ->
           log.timestamp?.getEpochSecond() ?: Long.MIN_VALUE

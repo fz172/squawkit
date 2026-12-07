@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import dev.fanfly.wingslog.core.template.MeterKeys
 import dev.fanfly.wingslog.feature.tasks.datamanager.defaultMeterKey
 import dev.fanfly.wingslog.feature.tasks.datamanager.withForcedDueMeter
+import dev.fanfly.wingslog.feature.tasks.model.DueMeterTarget
 import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.task.ForceCompliedStatus
 import dev.fanfly.wingslog.task.ImmediateRule
@@ -748,6 +749,61 @@ class TaskDueManagerImplTest {
 
     assertThat(result.nextDueMeterKey).isEqualTo(MeterKeys.AIRFRAME_HOURS)
     assertThat(result.nextDueEngine).isEqualTo(150f)
+  }
+
+  @Test
+  fun `multi-meter rules track every meter target and advance all on force complied`() {
+    val task = card(
+      id = "bike-service",
+      component = ComponentType.COMPONENT_UNKNOWN,
+      rules = listOf(
+        meterRule(MeterKeys.ODOMETER, 500f),
+        meterRule(MeterKeys.RIDE_HOURS, 50f),
+      ),
+    )
+    val initialLog = log(
+      id = "log-1",
+      timestamp = iso("2026-01-10"),
+      inspectionIds = listOf(task.id),
+      readings = listOf(
+        MeterReading(MeterKeys.ODOMETER, value_ = 1000.0),
+        MeterReading(MeterKeys.RIDE_HOURS, value_ = 80.0),
+      ),
+    )
+    val currentLog = log(
+      id = "log-cur",
+      timestamp = iso("2026-03-01"),
+      readings = listOf(
+        MeterReading(MeterKeys.ODOMETER, value_ = 1200.0),
+        MeterReading(MeterKeys.RIDE_HOURS, value_ = 120.0),
+      ),
+    )
+
+    val metadata = manager.computeNextDue(task, listOf(initialLog, currentLog), emptyList())
+    assertThat(metadata.nextDueMeters).containsExactly(
+      DueMeterTarget(MeterKeys.ODOMETER, 1500f),
+      DueMeterTarget(MeterKeys.RIDE_HOURS, 130f),
+    ).inOrder()
+    assertThat(metadata.nextDueMeterKey).isEqualTo(MeterKeys.RIDE_HOURS)
+    assertThat(metadata.nextDueEngine).isEqualTo(130f)
+
+    // Force-complied past multiple overdue cycles advances both meter targets.
+    val forceTask = task.copy(
+      force_complied_status = ForceCompliedStatus(complied_date = iso("2026-04-01"))
+    )
+    val laterCurrent = log(
+      id = "log-later",
+      timestamp = iso("2026-04-05"),
+      readings = listOf(
+        MeterReading(MeterKeys.ODOMETER, value_ = 1750.0),
+        MeterReading(MeterKeys.RIDE_HOURS, value_ = 140.0),
+      ),
+    )
+    val forcedMeta = manager.computeNextDue(forceTask, listOf(initialLog, laterCurrent), emptyList())
+    assertThat(forcedMeta.nextDueMeters).containsExactly(
+      DueMeterTarget(MeterKeys.ODOMETER, 2000f),
+      DueMeterTarget(MeterKeys.RIDE_HOURS, 180f),
+    ).inOrder()
   }
 
   private fun card(

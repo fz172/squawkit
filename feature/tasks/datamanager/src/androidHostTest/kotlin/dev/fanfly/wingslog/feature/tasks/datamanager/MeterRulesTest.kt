@@ -151,7 +151,14 @@ class MeterRulesTest {
       ),
     ).isEqualTo("odometer")
 
-    // With no meter rule it is the card's own default.
+    // With no meter rule it uses explicit fallback when provided, else the card's own default.
+    assertThat(
+      meterKeyFor(
+        ComponentType.COMPONENT_AIRFRAME,
+        emptyList(),
+        fallbackMeterKey = MeterKeys.ODOMETER,
+      )
+    ).isEqualTo(MeterKeys.ODOMETER)
     assertThat(meterKeyFor(ComponentType.COMPONENT_AIRFRAME, emptyList()))
       .isEqualTo(MeterKeys.AIRFRAME_HOURS)
   }

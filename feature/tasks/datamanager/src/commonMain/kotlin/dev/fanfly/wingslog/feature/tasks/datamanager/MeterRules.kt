@@ -71,13 +71,18 @@ fun MaintenanceTask.withoutOverrides(): MaintenanceTask =
 /**
  * The meter [rules] schedule against, for a card whose component is [component].
  *
- * A forced override is measured in the same meter the rules are, so this is what a caller setting
- * one has to know. Falls back to [defaultMeterKey] when no rule names a meter.
+ * A forced override is measured in the same meter the rules are, so this what a caller setting
+ * one has to know. Falls back to [fallbackMeterKey] when non-blank, otherwise [defaultMeterKey].
  */
-fun meterKeyFor(component: ComponentType, rules: List<InspectionRule>): String {
+fun meterKeyFor(
+  component: ComponentType,
+  rules: List<InspectionRule>,
+  fallbackMeterKey: String? = null,
+): String {
   rules.forEach { rule ->
     rule.meter_rule?.meter_key?.takeIf { it.isNotEmpty() }
       ?.let { return it }
   }
-  return MaintenanceTask(component = component).defaultMeterKey()
+  return fallbackMeterKey?.takeIf { it.isNotBlank() }
+    ?: MaintenanceTask(component = component).defaultMeterKey()
 }

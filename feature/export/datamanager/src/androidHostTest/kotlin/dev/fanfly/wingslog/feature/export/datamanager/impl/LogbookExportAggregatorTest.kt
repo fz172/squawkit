@@ -11,6 +11,8 @@ import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
+import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
@@ -341,4 +343,83 @@ class LogbookExportAggregatorTest {
         ),
       )
     }
+
+  @Test
+  fun collect_customRange_retainsOverdueAndDueSoonTasksWithFullHistoryLastComplied() = runTest {
+    val taskOverdue = MaintenanceTask(id = "task-overdue", title = "Overdue check")
+    val taskDueSoon = MaintenanceTask(id = "task-due-soon", title = "Due soon check")
+    val taskNormalOut = MaintenanceTask(id = "task-normal-out", title = "Normal out of range")
+    val taskInRange = MaintenanceTask(id = "task-in-range", title = "In range check")
+
+    val olderOverdueLog = MaintenanceLog(
+      id = "log-overdue-old",
+      work_description = "Old compliance",
+      timestamp = jan2020,
+      inspection_ids = listOf(taskOverdue.id),
+    )
+    val inRangeLog = MaintenanceLog(
+      id = "log-in-range",
+      work_description = "Current compliance",
+      timestamp = jan2025,
+      inspection_ids = listOf(taskInRange.id),
+    )
+    val fleetManager = mockk<FleetManager> {
+      every { loadThing(thing) } returns flowOf(Thing(id = thingId))
+    }
+    val logsManager = mockk<MaintenanceLogManager> {
+      every { observeLogs(thing) } returns flowOf(listOf(olderOverdueLog, inRangeLog))
+      every { observeManualReadings(thing) } returns flowOf(emptyList())
+    }
+    val tasksManager = mockk<TaskDataManager> {
+      every { observeTasks(thing) } returns flowOf(
+        listOf(taskOverdue, taskDueSoon, taskNormalOut, taskInRange)
+      )
+    }
+    val squawkManager = mockk<SquawkManager> {
+      every { observeSquawks(thing) } returns flowOf(emptyList())
+    }
+    val taskDueManager = mockk<TaskDueManager> {
+      every { computeNextDue(taskOverdue, any(), any(), any()) } returns
+        DueMetadata(status = DueStatus.OVERDUE)
+      every { computeNextDue(taskDueSoon, any(), any(), any()) } returns
+        DueMetadata(status = DueStatus.DUE_SOON)
+      every { computeNextDue(taskNormalOut, any(), any(), any()) } returns
+        DueMetadata(status = DueStatus.NORMAL)
+      every { computeNextDue(taskInRange, any(), any(), any()) } returns
+        DueMetadata(status = DueStatus.NORMAL)
+    }
+    val agg = LogbookExportAggregator(
+      fleetManager = fleetManager,
+      logsManager = logsManager,
+      tasksManager = tasksManager,
+      taskDueManager = taskDueManager,
+      squawkManager = squawkManager,
+      technicianManager = mockk(relaxed = true),
+      dataLogManager = mockk { every { observe(thing) } returns flowOf(emptyList()) },
+      timeZone = TimeZone.UTC,
+    )
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.Custom(LocalDate(2025, 1, 1), LocalDate(2025, 12, 31)),
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.tasks.map { it.id }).containsExactly(
+      taskOverdue.id,
+      taskDueSoon.id,
+      taskInRange.id,
+    ).inOrder()
+    assertThat(bundle.dueByTaskId.keys).containsExactly(
+      taskOverdue.id,
+      taskDueSoon.id,
+      taskInRange.id,
+    )
+    // Last Complied comes from full log history (2020) so it stays consistent with Next Due & Status.
+    assertThat(bundle.lastCompliedByTaskId[taskOverdue.id]?.id).isEqualTo(olderOverdueLog.id)
+    assertThat(bundle.lastCompliedByTaskId[taskInRange.id]?.id).isEqualTo(inRangeLog.id)
+  }
 }
