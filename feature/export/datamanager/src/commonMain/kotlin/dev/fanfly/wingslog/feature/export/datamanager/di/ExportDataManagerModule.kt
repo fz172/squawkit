@@ -5,6 +5,7 @@ import dev.fanfly.wingslog.core.storage.blob.BlobFilesystem
 import dev.fanfly.wingslog.core.storage.blob.LocalBlobStore
 import dev.fanfly.wingslog.core.template.TemplateRegistry
 import dev.fanfly.wingslog.feature.attachment.datamanager.AttachmentManager
+import dev.fanfly.wingslog.feature.comments.datamanager.CommentManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportManager
 import dev.fanfly.wingslog.feature.export.datamanager.impl.AttachmentExportResolver
@@ -46,6 +47,7 @@ val exportDataManagerModule = module {
       squawkManager = get<SquawkManager>(),
       technicianManager = get<TechnicianManager>(),
       dataLogManager = get<DataLogManager>(),
+      commentManager = get<CommentManager>(),
       currentUserUid = { get<FirebaseAuth>().currentUser?.uid },
     )
   }

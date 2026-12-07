@@ -415,6 +415,41 @@ class CommentManagerImplTest {
     coVerify(exactly = 0) { store.delete("other", any()) }
   }
 
+  @Test
+  fun observeAllComments_returnsAllParentsSortedOldestFirst() = runTest {
+    val taskLate = comment(
+      id = "c-task-late",
+      parentId = "task-1",
+      parentType = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+      createdAtSeconds = 30L,
+      text = "Later task note",
+    )
+    val squawkEarly = comment(
+      id = "c-squawk-early",
+      parentId = SQUAWK_ID,
+      parentType = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+      createdAtSeconds = 10L,
+      text = "Initial finding",
+    )
+    val deletedMid = comment(
+      id = "c-deleted-mid",
+      parentId = SQUAWK_ID,
+      parentType = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+      createdAtSeconds = 20L,
+      deletedAtSeconds = 25L,
+      text = "",
+    )
+    every { store.observeAll(scope) } returns flowOf(
+      listOf(row(taskLate), row(deletedMid), row(squawkEarly))
+    )
+
+    val observed = manager.observeAllComments(THING).first()
+
+    assertThat(observed.map { it.id })
+      .containsExactly("c-squawk-early", "c-deleted-mid", "c-task-late")
+      .inOrder()
+  }
+
   // ---- helpers ----
 
   private fun comment(

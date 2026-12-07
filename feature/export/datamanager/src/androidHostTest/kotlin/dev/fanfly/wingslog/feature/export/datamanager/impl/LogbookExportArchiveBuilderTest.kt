@@ -27,6 +27,8 @@ import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.CertificateType
 import dev.fanfly.wingslog.thing.Certification
+import dev.fanfly.wingslog.thing.Comment
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
@@ -2101,6 +2103,135 @@ class LogbookExportArchiveBuilderTest {
       assertThat(plainPdf).doesNotContain("(Roles)")
       assertThat(plainPdf).doesNotContain("(Profile)")
     }
+
+  @Test
+  fun buildEntries_exportsCommentsTableAcrossCsvXlsxAndPdfAndOmitsWhenEmpty() = runTest {
+    val builder = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0.260520.2 (366)",
+    )
+    val deletedOnlyComment = Comment(
+      id = "c-deleted-only",
+      parent_id = "sq-1",
+      parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+      text = "",
+      author_uid = "uid-secret",
+      author_name = "Alice",
+      created_at = WireInstant.parse("2025-04-01T00:00:00Z"),
+      deleted_at = WireInstant.parse("2025-04-02T00:00:00Z"),
+    )
+    val emptyCommentsBundle = thingBundle(logs = emptyList()).copy(
+      comments = listOf(deletedOnlyComment),
+    )
+    val emptyEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(emptyCommentsBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(emptyCommentsBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    assertThat(emptyEntries.keys).doesNotContain("$thingFolder/csv/12_Comments.csv")
+    val emptyXlsx = readZipEntries(
+      requireNotNull(emptyEntries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val emptyPdf =
+      requireNotNull(emptyEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+    assertThat(emptyXlsx).doesNotContain("12 Comments")
+    assertThat(emptyPdf).doesNotContain("12 Comments")
+
+    val task = MaintenanceTask(id = "task-1", title = "Annual Inspection")
+    val squawk = Squawk(id = "sq-1", title = "Right brake spongy")
+    val taskCommentUnedited = Comment(
+      id = "c-1",
+      parent_id = task.id,
+      parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+      text = "Ordered seal kit",
+      author_uid = "uid-alice-secret",
+      author_name = "Jordan Lee",
+      created_at = WireInstant.parse("2025-04-10T00:00:00Z"),
+    )
+    val taskCommentEdited = Comment(
+      id = "c-2",
+      parent_id = task.id,
+      parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+      text = "Torque values verified in SB\nReady for sign-off",
+      author_uid = "uid-bob-secret",
+      author_name = "Taylor Brooks",
+      created_at = WireInstant.parse("2025-04-12T00:00:00Z"),
+      edited_at = WireInstant.parse("2025-04-13T00:00:00Z"),
+    )
+    val squawkComment = Comment(
+      id = "c-3",
+      parent_id = squawk.id,
+      parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+      text = "Fluid level normal, bleeding caliper next",
+      author_uid = "uid-alice-secret",
+      author_name = "Jordan Lee",
+      created_at = WireInstant.parse("2025-04-11T00:00:00Z"),
+    )
+    val bundle = thingBundle(
+      logs = emptyList(),
+      squawks = listOf(squawk),
+    ).copy(
+      tasks = listOf(task),
+      tasksById = mapOf(task.id to task),
+      comments = listOf(squawkComment, taskCommentEdited, deletedOnlyComment, taskCommentUnedited),
+    )
+
+    val entries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val commentsCsv =
+      requireNotNull(entries["$thingFolder/csv/12_Comments.csv"]?.bytes?.decodeToString())
+    val xlsxText = readZipEntries(
+      requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val pdfText =
+      requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+    val readme = requireNotNull(entries["README.txt"]?.bytes?.decodeToString())
+
+    assertThat(commentsCsv.lineSequence().first())
+      .isEqualTo("Parent Type,Parent Title,Created,Author,Edited,Comment")
+    // Task thread ordered before Squawk thread, oldest-first within thread; deleted omitted.
+    assertThat(commentsCsv.indexOf("Ordered seal kit"))
+      .isLessThan(commentsCsv.indexOf("Torque values verified in SB"))
+    assertThat(commentsCsv.indexOf("Torque values verified in SB"))
+      .isLessThan(commentsCsv.indexOf("Fluid level normal, bleeding caliper next"))
+    assertThat(commentsCsv)
+      .contains("Task,Annual Inspection,2025-04-10,Jordan Lee,,Ordered seal kit")
+    assertThat(commentsCsv)
+      .contains("Squawk,Right brake spongy,2025-04-11,Jordan Lee,,\"Fluid level normal, bleeding caliper next\"")
+    assertThat(commentsCsv).contains("2025-04-13")
+    assertThat(commentsCsv).doesNotContain("2025-04-01")
+    assertThat(commentsCsv).doesNotContain("uid-alice-secret")
+    assertThat(commentsCsv).doesNotContain("uid-bob-secret")
+
+    assertThat(xlsxText).contains("<sheet name=\"12 Comments\"")
+    assertThat(xlsxText).contains("Ordered seal kit")
+    assertThat(xlsxText).contains("Fluid level normal, bleeding caliper next")
+    assertThat(xlsxText).doesNotContain("uid-alice-secret")
+
+    assertThat(pdfText).contains("(12 Comments)")
+    assertThat(pdfText).contains("Ordered seal kit")
+    assertThat(pdfText).contains("Right brake spongy")
+    assertThat(pdfText).doesNotContain("uid-alice-secret")
+
+    assertThat(readme).contains("csv/12_Comments.csv")
+    assertThat(readme).contains("-> Comments ->")
+  }
 
   private fun thingBundle(
     logs: List<MaintenanceLog>,

@@ -77,6 +77,27 @@ class CommentManagerImpl(
         }
       }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  override fun observeAllComments(thingId: ThingId): Flow<List<Comment>> =
+    scopeResolver.resolve(thingId)
+      .flatMapLatest { scope ->
+        if (scope == null) {
+          flowOf(emptyList())
+        } else {
+          store.observeAll(scope)
+            .map { rows ->
+              rows.asSequence()
+                .map { it.value }
+                .sortedBy { it.created_at?.toInstant() ?: Instant.DISTANT_PAST }
+                .toList()
+            }
+            .catch { e ->
+              logger.w(e) { "Error observing all comments for ${thingId.value}" }
+              emit(emptyList())
+            }
+        }
+      }
+
   override suspend fun addComment(
     target: CommentTarget,
     text: String,

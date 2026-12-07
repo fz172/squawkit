@@ -47,6 +47,8 @@ import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.CertExpireLimit
 import dev.fanfly.wingslog.thing.Certification
+import dev.fanfly.wingslog.thing.Comment
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentSlot
 import dev.fanfly.wingslog.thing.ComponentType
@@ -340,6 +342,16 @@ class LogbookExportArchiveBuilder(
             rows = squawkRows(bundle, attachments, timeZone),
           )
         )
+        val exportComments = bundle.exportableComments()
+        if (exportComments.isNotEmpty()) {
+          add(
+            LogbookExportTable(
+              csvPath = "12_Comments.csv",
+              sheetName = "12 Comments",
+              rows = commentRows(bundle, exportComments, timeZone),
+            )
+          )
+        }
         add(
           LogbookExportTable(
             csvPath = "20_Technicians.csv",
@@ -1216,6 +1228,83 @@ class LogbookExportArchiveBuilder(
       }
     }
 
+  private fun ThingBundle.exportableComments(): List<Comment> =
+    comments
+      .filter { it.deleted_at == null }
+      .sortedWith(
+        compareBy<Comment>(
+          { comment ->
+            when (comment.parent_type) {
+              CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK -> 0
+              CommentParentType.COMMENT_PARENT_TYPE_SQUAWK -> 1
+              CommentParentType.COMMENT_PARENT_TYPE_UNKNOWN -> 2
+            }
+          },
+          { comment ->
+            when (comment.parent_type) {
+              CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK ->
+                tasks.indexOfFirst { it.id == comment.parent_id }
+                  .let { if (it >= 0) it else Int.MAX_VALUE }
+
+              CommentParentType.COMMENT_PARENT_TYPE_SQUAWK ->
+                squawks.indexOfFirst { it.id == comment.parent_id }
+                  .let { if (it >= 0) it else Int.MAX_VALUE }
+
+              CommentParentType.COMMENT_PARENT_TYPE_UNKNOWN -> Int.MAX_VALUE
+            }
+          },
+          { comment -> comment.parent_id },
+          { comment -> comment.created_at?.getEpochSecond() ?: Long.MIN_VALUE },
+        )
+      )
+
+  private fun commentRows(
+    bundle: ThingBundle,
+    comments: List<Comment>,
+    timeZone: TimeZone,
+  ): List<List<String>> =
+    buildList {
+      val lexicon = bundle.lexicon()
+      val taskLabel = LexiconFormatter.titleCase(lexicon.task ?: GenericLexicon.LEXICON.task!!)
+      val squawkLabel = LexiconFormatter.titleCase(lexicon.squawk ?: GenericLexicon.LEXICON.squawk!!)
+      add(
+        listOf(
+          "Parent Type",
+          "Parent Title",
+          "Created",
+          "Author",
+          "Edited",
+          "Comment",
+        )
+      )
+      comments.forEach { comment ->
+        val parentType = when (comment.parent_type) {
+          CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK -> taskLabel
+          CommentParentType.COMMENT_PARENT_TYPE_SQUAWK -> squawkLabel
+          CommentParentType.COMMENT_PARENT_TYPE_UNKNOWN -> ""
+        }
+        val parentTitle = when (comment.parent_type) {
+          CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK ->
+            bundle.tasksById[comment.parent_id]?.title ?: "[deleted]"
+
+          CommentParentType.COMMENT_PARENT_TYPE_SQUAWK ->
+            bundle.squawksById[comment.parent_id]?.title ?: "[deleted]"
+
+          CommentParentType.COMMENT_PARENT_TYPE_UNKNOWN -> ""
+        }
+        add(
+          listOf(
+            parentType,
+            parentTitle,
+            comment.created_at.date(timeZone),
+            comment.author_name.trim(),
+            comment.edited_at.date(timeZone),
+            comment.text.trim(),
+          )
+        )
+      }
+    }
+
   private fun readme(
     thingExports: List<ThingExport>,
     formats: Set<ExportFormat>,
@@ -1967,6 +2056,16 @@ class LogbookExportArchiveBuilder(
           rows = squawkRows(bundle, attachments, timeZone),
         )
       )
+      val exportComments = bundle.exportableComments()
+      if (exportComments.isNotEmpty()) {
+        add(
+          LogbookExportTable(
+            csvPath = "12_Comments.csv",
+            sheetName = "12 Comments",
+            rows = commentRows(bundle, exportComments, timeZone),
+          )
+        )
+      }
       add(
         LogbookExportTable(
           csvPath = "20_${personWord.fileToken()}.csv",
@@ -2778,7 +2877,10 @@ class LogbookExportArchiveBuilder(
 
   private fun List<List<String>>.dropMetadataPrelude(): List<List<String>> {
     val headerIndex =
-      indexOfFirst { row -> row.firstOrNull() == "Date" || row.firstOrNull() == "Title" || row.firstOrNull() == "Name" }
+      indexOfFirst { row ->
+        val first = row.firstOrNull()
+        first == "Date" || first == "Title" || first == "Name" || first == "Parent Type"
+      }
     return if (headerIndex > 0) drop(headerIndex) else this
   }
 

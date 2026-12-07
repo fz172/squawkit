@@ -27,6 +27,8 @@ import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Capabilities
 import dev.fanfly.wingslog.thing.Certification
+import dev.fanfly.wingslog.thing.Comment
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentSlot
 import dev.fanfly.wingslog.thing.ExportLayout
@@ -1794,6 +1796,120 @@ class GenericExportLayoutTest {
     assertThat(bikePeopleCsv.trimEnd().lines())
       .containsExactly("Name,Profile", "Sam Buddy,Linked account")
       .inOrder()
+  }
+
+  @Test
+  fun genericExportCommentsUsesTemplateLexiconParentTypesAndOmitsWhenEmpty() = runTest {
+    val carService = MaintenanceTask(id = "car-svc", title = "Brake Fluid Flush")
+    val carIssue = Squawk(id = "car-iss", title = "Front clunk")
+    val carBundle = ThingBundle(
+      thing = ThingInflater.inflate(car(), CanonicalTemplates.AUTOMOTIVE),
+      logs = emptyList(),
+      tasks = listOf(carService),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = listOf(carIssue),
+      tasksById = mapOf(carService.id to carService),
+      squawksById = mapOf(carIssue.id to carIssue),
+      techniciansById = emptyMap(),
+      comments = listOf(
+        Comment(
+          id = "cc-1",
+          parent_id = carService.id,
+          parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+          text = "Using DOT 4 fluid",
+          author_name = "Alex Rivera",
+          created_at = WireInstant.parse("2025-06-01T00:00:00Z"),
+        ),
+        Comment(
+          id = "cc-2",
+          parent_id = carIssue.id,
+          parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+          text = "Sway bar bushing worn",
+          author_name = "Corner Garage",
+          created_at = WireInstant.parse("2025-06-03T00:00:00Z"),
+        ),
+      ),
+    )
+    val builder = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    )
+    val carRaw = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(carBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(carBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val carCommentsCsv =
+      requireNotNull(carRaw.entries.first { it.key.endsWith("12_Comments.csv") }.value.bytes.decodeToString())
+    val carWorkbook =
+      readZipEntries(carRaw.entries.first { it.key.endsWith(".xlsx") }.value.bytes).values.joinToString("\n")
+    val carPdf = carRaw.entries.first { it.key.endsWith(".pdf") }.value.bytes.decodeToString()
+    val carReadme = requireNotNull(carRaw["README.txt"]?.bytes?.decodeToString())
+
+    assertThat(carCommentsCsv).contains("Service,Brake Fluid Flush,2025-06-01,Alex Rivera,,Using DOT 4 fluid")
+    assertThat(carCommentsCsv).contains("Issue,Front clunk,2025-06-03,Corner Garage,,Sway bar bushing worn")
+    assertThat(carWorkbook).contains("12 Comments")
+    assertThat(carPdf).contains("(12 Comments)")
+    assertThat(carPdf).contains("Using DOT 4 fluid")
+    assertThat(carReadme).contains("Comments")
+
+    val homeTask = MaintenanceTask(id = "home-t", title = "Clean Gutters")
+    val homeIssue = Squawk(id = "home-s", title = "Roof drip")
+    val homeBundle = ThingBundle(
+      thing = ThingInflater.inflate(home(), CanonicalTemplates.HOME),
+      logs = emptyList(),
+      tasks = listOf(homeTask),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = listOf(homeIssue),
+      tasksById = mapOf(homeTask.id to homeTask),
+      squawksById = mapOf(homeIssue.id to homeIssue),
+      techniciansById = emptyMap(),
+      comments = listOf(
+        Comment(
+          id = "hc-1",
+          parent_id = homeTask.id,
+          parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+          text = "Cleared downspout",
+          author_name = "Pat",
+          created_at = WireInstant.parse("2025-10-15T00:00:00Z"),
+        ),
+        Comment(
+          id = "hc-2",
+          parent_id = homeIssue.id,
+          parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+          text = "Flashing inspected",
+          author_name = "Pat",
+          created_at = WireInstant.parse("2025-10-16T00:00:00Z"),
+        ),
+      ),
+    )
+    val homeRaw = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(homeBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(homeBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    val homeCommentsCsv =
+      requireNotNull(homeRaw.entries.first { it.key.endsWith("12_Comments.csv") }.value.bytes.decodeToString())
+    assertThat(homeCommentsCsv).contains("Maintenance Task,Clean Gutters")
+    assertThat(homeCommentsCsv).contains("Attention Item,Roof drip")
+
+    val carNoComments = entries(car(), CanonicalTemplates.AUTOMOTIVE)
+    assertThat(carNoComments.keys.none { it.endsWith("12_Comments.csv") }).isTrue()
   }
 
 }

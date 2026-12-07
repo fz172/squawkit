@@ -3,6 +3,7 @@ package dev.fanfly.wingslog.feature.export.datamanager.impl
 import com.google.common.truth.Truth.assertThat
 import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.core.template.MeterKeys
+import dev.fanfly.wingslog.feature.comments.datamanager.CommentManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
@@ -17,6 +18,8 @@ import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
 import dev.fanfly.wingslog.id.TechnicianId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.thing.Comment
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
@@ -66,6 +69,7 @@ class LogbookExportAggregatorTest {
     manualReadings: List<ManualMeterReading> = emptyList(),
     components: List<Component> = emptyList(),
     squawks: List<Squawk> = emptyList(),
+    comments: List<Comment> = emptyList(),
   ): LogbookExportAggregator {
     val fleetManager = mockk<FleetManager> {
       every { loadThing(ThingId(thingId)) } returns flowOf(
@@ -107,6 +111,9 @@ class LogbookExportAggregatorTest {
       technicianManager = mockk<TechnicianManager>(relaxed = true),
       dataLogManager = mockk<DataLogManager> {
         every { observe(thing) } returns flowOf(emptyList())
+      },
+      commentManager = mockk<CommentManager> {
+        every { observeAllComments(thing) } returns flowOf(comments)
       },
       timeZone = TimeZone.UTC,
     )
@@ -399,6 +406,9 @@ class LogbookExportAggregatorTest {
       squawkManager = squawkManager,
       technicianManager = mockk(relaxed = true),
       dataLogManager = mockk { every { observe(thing) } returns flowOf(emptyList()) },
+      commentManager = mockk<CommentManager> {
+        every { observeAllComments(thing) } returns flowOf(emptyList())
+      },
       timeZone = TimeZone.UTC,
     )
 
@@ -558,6 +568,9 @@ class LogbookExportAggregatorTest {
       dataLogManager = mockk<DataLogManager> {
         every { observe(thing) } returns flowOf(emptyList())
       },
+      commentManager = mockk<CommentManager> {
+        every { observeAllComments(thing) } returns flowOf(emptyList())
+      },
       timeZone = TimeZone.UTC,
       currentUserUid = { "uid-owner" },
     )
@@ -574,4 +587,116 @@ class LogbookExportAggregatorTest {
     assertThat(bundle.selfTechnicianId).isEqualTo("tech-self")
     assertThat(bundle.exporterUid).isEqualTo("uid-owner")
   }
+
+  @Test
+  fun collect_customRange_includesFullThreadsForExportedParentsAndOmitsDeletedComments() =
+    runTest {
+      val log2025 = MaintenanceLog(
+        id = "log-2025",
+        work_description = "2025 check",
+        timestamp = WireInstant.parse("2025-04-15T00:00:00Z"),
+        inspection_ids = listOf(taskNew.id),
+      )
+      val sqExportedClosed = Squawk(
+        id = "sq-closed",
+        title = "Brakes",
+        created_at = WireInstant.parse("2025-03-10T00:00:00Z"),
+        addressed_by_log_id = log2025.id,
+      )
+      val sqExportedOpen = Squawk(
+        id = "sq-open",
+        title = "Door seal",
+        created_at = WireInstant.parse("2025-07-01T00:00:00Z"),
+      )
+
+      val cTaskPre = Comment(
+        id = "c-task-pre",
+        parent_id = taskNew.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+        text = "Pre-window planning note",
+        author_name = "Alice",
+        created_at = WireInstant.parse("2024-11-01T00:00:00Z"),
+      )
+      val cTaskPost = Comment(
+        id = "c-task-post",
+        parent_id = taskNew.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+        text = "Post-window follow-up",
+        author_name = "Bob",
+        created_at = WireInstant.parse("2026-01-10T00:00:00Z"),
+      )
+      val cSquawkClosed = Comment(
+        id = "c-sq-closed",
+        parent_id = sqExportedClosed.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+        text = "Replaced linings",
+        author_name = "Alice",
+        created_at = WireInstant.parse("2025-04-16T00:00:00Z"),
+      )
+      val cSquawkDeleted = Comment(
+        id = "c-sq-deleted",
+        parent_id = sqExportedClosed.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+        text = "",
+        author_name = "Bob",
+        created_at = WireInstant.parse("2025-04-17T00:00:00Z"),
+        deleted_at = WireInstant.parse("2025-04-18T00:00:00Z"),
+      )
+      val cSquawkOpen = Comment(
+        id = "c-sq-open",
+        parent_id = sqExportedOpen.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_SQUAWK,
+        text = "Ordered weatherstripping",
+        author_name = "Bob",
+        created_at = WireInstant.parse("2025-07-05T00:00:00Z"),
+      )
+      val cExcludedTask = Comment(
+        id = "c-task-old",
+        parent_id = taskOld.id,
+        parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+        text = "Old task comment",
+        author_name = "Alice",
+        created_at = WireInstant.parse("2020-02-01T00:00:00Z"),
+      )
+
+      val agg = aggregator(
+        logs = listOf(log2025),
+        squawks = listOf(sqExportedClosed, sqExportedOpen),
+        comments = listOf(
+          cSquawkPostFix(cTaskPost),
+          cTaskPre,
+          cSquawkClosed,
+          cSquawkDeleted,
+          cSquawkOpen,
+          cExcludedTask,
+        ),
+      )
+
+      val range2025 = ExportDateRange.Custom(LocalDate(2025, 1, 1), LocalDate(2025, 12, 31))
+      val withOpen = agg.collect(
+        request = ExportRequest(
+          thingIds = listOf(thing),
+          dateRange = range2025,
+          includeOpenSquawks = true,
+        ),
+        thingId = thing,
+      )
+      assertThat(withOpen.comments.map { it.id })
+        .containsExactly("c-task-pre", "c-sq-closed", "c-sq-open", "c-task-post")
+        .inOrder()
+
+      val closedOnly = agg.collect(
+        request = ExportRequest(
+          thingIds = listOf(thing),
+          dateRange = range2025,
+          includeOpenSquawks = false,
+        ),
+        thingId = thing,
+      )
+      assertThat(closedOnly.comments.map { it.id })
+        .containsExactly("c-task-pre", "c-sq-closed", "c-task-post")
+        .inOrder()
+    }
+
+  private fun cSquawkPostFix(comment: Comment): Comment = comment
 }

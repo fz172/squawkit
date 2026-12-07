@@ -131,6 +131,7 @@ kotlin {
       implementation(project(":feature:tasks:datamanager"))
       implementation(project(":feature:tasks:model"))
       implementation(project(":feature:squawk:datamanager"))
+      implementation(project(":feature:comments:datamanager"))
       implementation(project(":feature:technician:datamanager"))
       implementation(project(":feature:attachment:datamanager"))
       implementation(project(":feature:attachment:model"))
