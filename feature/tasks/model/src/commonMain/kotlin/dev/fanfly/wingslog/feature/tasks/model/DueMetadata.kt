@@ -9,6 +9,11 @@ enum class DueStatus {
   COMPLIED
 }
 
+data class DueMeterTarget(
+  val meterKey: String,
+  val value: Float,
+)
+
 /**
  * Metadata computed for a task card, describing when it is next due and its current status.
  */
@@ -22,6 +27,8 @@ data class DueMetadata(
    * ones that should say "mi" rather than assume hours are moved over.
    */
   val nextDueMeterKey: String? = null,
+  /** All rule-computed meter targets in rule order when a task schedules multiple meters (#1475). */
+  val nextDueMeters: List<DueMeterTarget> = emptyList(),
   val isOnCondition: Boolean = false,
   val isImmediate: Boolean = false,
   val status: DueStatus = DueStatus.NORMAL,

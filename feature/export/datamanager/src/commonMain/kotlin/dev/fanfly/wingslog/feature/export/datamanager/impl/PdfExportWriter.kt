@@ -599,11 +599,20 @@ internal fun buildPdfTableProfile(header: List<String>): PdfTableProfile {
   val totalWeight = weights.sum()
     .takeIf { it > 0f } ?: 1f
   val compact = header.size >= 12
+  val dense = header.size >= 14
   return PdfTableProfile(
     headerLabels = labels,
     columnWidths = weights.map { CONTENT_WIDTH * (it / totalWeight) },
-    headerFontSize = if (compact) 8.1f else HEADER_FONT_SIZE,
-    bodyFontSize = if (compact) 7.7f else TABLE_FONT_SIZE,
+    headerFontSize = when {
+      dense -> 7.4f
+      compact -> 8.1f
+      else -> HEADER_FONT_SIZE
+    },
+    bodyFontSize = when {
+      dense -> 7.1f
+      compact -> 7.7f
+      else -> TABLE_FONT_SIZE
+    },
   )
 }
 
@@ -648,6 +657,7 @@ internal fun pdfColumnWeight(header: String): Float =
     "Task Details", "Compliance Details" -> 2.4f
     "Attachments" -> 2.45f
     "Title", "Schedule", "Notes" -> 1.8f
+    "Source" -> 1.7f
     "Inspections" -> 1.55f
     "Status" -> 1.5f
     "Squawks Addressed" -> 1.35f

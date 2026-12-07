@@ -33,9 +33,15 @@ import dev.fanfly.wingslog.core.template.valueOf
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.feature.tasks.datamanager.forcedDueMeter
 import dev.fanfly.wingslog.feature.tasks.datamanager.meterKeyFor
+import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.task.ComplianceType
 import dev.fanfly.wingslog.task.InspectionRule
+import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.task.TaskOrigin
+import dev.fanfly.wingslog.task.TaskSourceKind
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.CertExpireLimit
@@ -926,13 +932,20 @@ class LogbookExportArchiveBuilder(
       val showReference = complianceEnabled || bundle.tasks.any { it.reference_number.isNotBlank() }
       val showAuthority = complianceEnabled || bundle.tasks.any { it.compliance_authority.isNotBlank() }
       val showLastMeter = metersEnabled || bundle.tasks.any { task ->
-        val taskMeterKey = meterKeyFor(task.component, task.rules)
-        bundle.lastCompliedByTaskId[task.id]?.readingFor(taskMeterKey) != null
+        val taskKeys = taskMeterKeys(task, template)
+        val lastLog = bundle.lastCompliedByTaskId[task.id]
+        val hasLogMeter = lastLog != null && taskKeys.any { key -> lastLog.readingFor(key) != null }
+        val hasForceMeter = task.force_complied_status?.complied_meter?.value_?.let { it > 0.0 } == true
+        hasLogMeter || hasForceMeter
       }
       val showNextMeter = metersEnabled || bundle.tasks.any { task ->
-        bundle.dueByTaskId[task.id]?.nextDueEngine?.let { it > 0f } == true
+        val due = bundle.dueByTaskId[task.id]
+        due?.nextDueEngine?.let { it > 0f } == true ||
+          due?.nextDueMeters?.any { it.value > 0f } == true ||
+          task.forcedDueMeter() != null
       }
       val showDetails = complianceEnabled || bundle.tasks.any { it.compliance_details.isNotBlank() }
+      val showSource = bundle.tasks.any { it.origin.exportSourceLabel().isNotEmpty() }
       val detailsHeader = if (usesLogbook) {
         "Task Details"
       } else {
@@ -941,6 +954,7 @@ class LogbookExportArchiveBuilder(
       add(
         buildList {
           add("Title")
+          add("Status")
           if (showComponent) add("Component")
           if (showType) add("Type")
           if (showReference) add("Reference #")
@@ -953,45 +967,174 @@ class LogbookExportArchiveBuilder(
           add("One-Time")
           add("Notes")
           if (showDetails) add(detailsHeader)
+          if (showSource) add("Source")
           add("Attachments")
         }
       )
       bundle.tasks.forEach { task ->
         val due = bundle.dueByTaskId[task.id]
         val lastLog = bundle.lastCompliedByTaskId[task.id]
-        // A keyed rule names its meter; an aviation task falls back to whatever its component
-        // always implied, so these two columns keep reading hours for an aeroplane.
-        val taskMeterKey = meterKeyFor(task.component, task.rules)
+        val taskKeys = taskMeterKeys(task, template)
+        val primaryTaskMeterKey = taskKeys.first()
+        val forceComplied = task.force_complied_status
+        val forceCompliedEpoch = forceComplied?.complied_date?.getEpochSecond() ?: 0L
+        val lastLogEpoch = lastLog?.timestamp?.getEpochSecond() ?: Long.MIN_VALUE
+        val useForceComplied = forceComplied != null &&
+          (lastLog == null || forceCompliedEpoch > lastLogEpoch)
+        val lastCompliedDate = if (useForceComplied) {
+          forceComplied.complied_date
+            ?.takeIf { it.getEpochSecond() > 0L }
+            ?.let { "${it.date(timeZone)} (force complied)" }
+            ?: "Force complied"
+        } else {
+          (lastLog?.timestamp).date(timeZone)
+        }
+        val lastCompliedMeter = if (useForceComplied) {
+          forceComplied.complied_meter
+            ?.takeIf { it.value_ > 0.0 }
+            ?.let { reading ->
+              val key = reading.meter_key.ifBlank { primaryTaskMeterKey }
+              val formatted = reading.value_.meterCell(bundle, key)
+              if (formatted.isEmpty()) "" else "$formatted (force complied)"
+            }
+            .orEmpty()
+        } else {
+          lastLog?.let { log ->
+            taskKeys.mapNotNull { key ->
+              log.readingFor(key).meterCell(bundle, key).takeIf(String::isNotEmpty)
+            }.joinToString("\n")
+          }.orEmpty()
+        }
+        val baseDueDate = due?.nextDueDate?.toString().orEmpty()
+        val nextDueDateCell = if (
+          baseDueDate.isNotEmpty() &&
+          task.force_due_date != null &&
+          task.force_due_date!!.getEpochSecond() > 0L
+        ) {
+          "$baseDueDate (override)"
+        } else {
+          baseDueDate
+        }
+        val nextDueMeterCell = formatNextDueMeterCell(
+          task = task,
+          due = due,
+          lastLog = lastLog,
+          bundle = bundle,
+          primaryTaskMeterKey = primaryTaskMeterKey,
+        )
         add(
           buildList {
             add(task.title)
+            add(due.exportStatusLabel())
             if (showComponent) add(task.component.label())
             if (showType) add(task.type.label(lexicon, usesLogbook))
             if (showReference) add(task.reference_number)
             if (showAuthority) add(task.compliance_authority)
-            add(task.rules.scheduleLabel(bundle))
-            add((lastLog?.timestamp).date(timeZone))
-            if (showLastMeter) {
-              add(
-                lastLog?.readingFor(taskMeterKey)
-                  .meterCell(bundle, taskMeterKey)
-              )
-            }
-            add(due?.nextDueDate?.toString().orEmpty())
-            if (showNextMeter) {
-              add(
-                due?.nextDueEngine?.toDouble()
-                  .meterCell(bundle, due?.nextDueMeterKey ?: taskMeterKey)
-              )
-            }
+            add(task.rules.scheduleLabel(bundle, timeZone))
+            add(lastCompliedDate)
+            if (showLastMeter) add(lastCompliedMeter)
+            add(nextDueDateCell)
+            if (showNextMeter) add(nextDueMeterCell)
             add(if (task.is_one_time) "Yes" else "No")
             add(task.notes)
             if (showDetails) add(task.compliance_details)
+            if (showSource) add(task.origin.exportSourceLabel())
             add(task.attachments.attachmentCell(attachments, bundle))
           }
         )
       }
     }
+
+  private fun taskMeterKeys(task: MaintenanceTask, template: ThingTemplate?): List<String> {
+    val ruleKeys = task.rules.mapNotNull { rule ->
+      rule.meter_rule?.meter_key?.takeIf { it.isNotEmpty() }
+    }.distinct()
+    if (ruleKeys.isNotEmpty()) return ruleKeys
+    val primaryTemplateMeter = if (template?.capabilities?.export_layout == ExportLayout.EXPORT_LAYOUT_GENERIC) {
+      template.meters.firstOrNull()?.key
+    } else {
+      null
+    }
+    return listOf(meterKeyFor(task.component, task.rules, fallbackMeterKey = primaryTemplateMeter))
+  }
+
+  private fun formatNextDueMeterCell(
+    task: MaintenanceTask,
+    due: DueMetadata?,
+    lastLog: MaintenanceLog?,
+    bundle: ThingBundle,
+    primaryTaskMeterKey: String,
+  ): String {
+    if (due?.status == DueStatus.COMPLIED) return ""
+    val forced = task.forcedDueMeter()
+    if (forced != null) {
+      val key = task.force_due_meter?.meter_key?.takeIf { it.isNotBlank() }
+        ?: due?.nextDueMeterKey
+        ?: primaryTaskMeterKey
+      val value = due?.nextDueEngine?.toDouble() ?: forced.value.toDouble()
+      val formatted = value.meterCell(bundle, key)
+      return if (formatted.isEmpty()) "" else "$formatted (override)"
+    }
+    val multiTargets = due?.nextDueMeters.orEmpty()
+    if (multiTargets.isNotEmpty()) {
+      return multiTargets.mapNotNull { target ->
+        target.value.toDouble().meterCell(bundle, target.meterKey).takeIf(String::isNotEmpty)
+      }.joinToString("\n")
+    }
+    val ruleMeterRules = task.rules.mapNotNull { it.meter_rule }
+      .filter { it.meter_key.isNotEmpty() && it.interval > 0f }
+    if (ruleMeterRules.size > 1) {
+      return ruleMeterRules.mapNotNull { rule ->
+        val value = if (due?.nextDueMeterKey == rule.meter_key && due.nextDueEngine != null) {
+          due.nextDueEngine!!.toDouble()
+        } else {
+          (lastLog?.readingFor(rule.meter_key) ?: 0.0) + rule.interval.toDouble()
+        }
+        value.meterCell(bundle, rule.meter_key).takeIf(String::isNotEmpty)
+      }.joinToString("\n")
+    }
+    return due?.nextDueEngine?.toDouble().meterCell(bundle, due?.nextDueMeterKey ?: primaryTaskMeterKey)
+  }
+
+  private fun DueMetadata?.exportStatusLabel(): String =
+    when (this?.status) {
+      DueStatus.OVERDUE -> "Overdue"
+      DueStatus.DUE_SOON -> "Due Soon"
+      DueStatus.COMPLIED -> compliedDate?.let { "Complied ($it)" } ?: "Complied"
+      DueStatus.NORMAL -> {
+        if (isOnCondition && nextDueDate == null && nextDueEngine == null && nextDueMeters.isEmpty()) {
+          "On Condition"
+        } else {
+          "Normal"
+        }
+      }
+
+      null -> ""
+    }
+
+  private fun TaskOrigin?.exportSourceLabel(): String {
+    val origin = this ?: return ""
+    val citationText = origin.citation.trim()
+    val pageText = origin.page_ref.trim()
+    val sourceLabel = when (origin.source_kind) {
+      TaskSourceKind.TASK_SOURCE_KIND_DOCUMENT ->
+        if (citationText.isNotEmpty()) "" else "Document"
+
+      TaskSourceKind.TASK_SOURCE_KIND_MANUFACTURER_SCHEDULE -> "Manufacturer schedule"
+      TaskSourceKind.TASK_SOURCE_KIND_COMMON_PRACTICE -> "Common practice"
+      TaskSourceKind.TASK_SOURCE_KIND_LOGS -> "Logs"
+      TaskSourceKind.TASK_SOURCE_KIND_UNSPECIFIED -> ""
+    }
+    val citationPart = when {
+      citationText.isNotEmpty() && pageText.isNotEmpty() -> "$citationText ($pageText)"
+      citationText.isNotEmpty() -> citationText
+      pageText.isNotEmpty() -> pageText
+      else -> ""
+    }
+    return listOf(sourceLabel, citationPart)
+      .filter { it.isNotEmpty() }
+      .joinToString(" - ")
+  }
 
   private fun squawkRows(
     bundle: ThingBundle,
@@ -2155,16 +2298,25 @@ class LogbookExportArchiveBuilder(
       }
     }
 
-  private fun List<InspectionRule>.scheduleLabel(bundle: ThingBundle): String =
+  private fun List<InspectionRule>.scheduleLabel(
+    bundle: ThingBundle,
+    timeZone: TimeZone,
+  ): String =
     joinToString("\n") { rule ->
       when {
         rule.time_rule != null -> rule.time_rule!!.run {
-          when {
+          val base = when {
             interval_days > 0 -> "Every $interval_days days"
             interval_years > 0 -> "Every $interval_years years"
             interval_months > 0 -> "Every $interval_months months"
             else -> "Every 12 months"
           }
+          val created = creation_date?.takeIf { it.getEpochSecond() > 0L }?.date(timeZone)
+          val qualifiers = listOfNotNull(
+            "anniversary".takeIf { due_on_anniversary && interval_days <= 0 },
+            created?.let { "from $it" },
+          )
+          if (qualifiers.isEmpty()) base else "$base (${qualifiers.joinToString(", ")})"
         }
 
         rule.meter_rule != null -> rule.meter_rule!!.run {
@@ -2180,21 +2332,25 @@ class LogbookExportArchiveBuilder(
             ?: "Every $amount $unit"
         }
 
-        rule.seasonal_rule != null -> rule.seasonal_rule!!.months
-          .filter { it in 1..12 }
-          .distinct()
-          .sorted()
-          .map {
-            Month(it).name.lowercase()
-              .replaceFirstChar { c -> c.titlecase() }
-          }
-          .let { names ->
-            if (names.size <= 1) "Every ${names.joinToString()}"
-            else "Every ${
-              names.dropLast(1)
-                .joinToString(", ")
-            } & ${names.last()}"
-          }
+        rule.seasonal_rule != null -> rule.seasonal_rule!!.let { seasonal ->
+          val base = seasonal.months
+            .filter { it in 1..12 }
+            .distinct()
+            .sorted()
+            .map {
+              Month(it).name.lowercase()
+                .replaceFirstChar { c -> c.titlecase() }
+            }
+            .let { names ->
+              if (names.size <= 1) "Every ${names.joinToString()}"
+              else "Every ${
+                names.dropLast(1)
+                  .joinToString(", ")
+              } & ${names.last()}"
+            }
+          val day = seasonal.day_of_month
+          if (day > 0) "$base (${day.ordinalDay()})" else base
+        }
 
         rule.on_condition_rule != null -> rule.on_condition_rule!!.description.ifBlank { "On condition" }
         rule.linked_rule != null -> "Linked to ${
@@ -2205,6 +2361,20 @@ class LogbookExportArchiveBuilder(
         else -> "Unknown"
       }
     }
+
+  private fun Int.ordinalDay(): String {
+    val suffix = if (this % 100 in 11..13) {
+      "th"
+    } else {
+      when (this % 10) {
+        1 -> "st"
+        2 -> "nd"
+        3 -> "rd"
+        else -> "th"
+      }
+    }
+    return "$this$suffix"
+  }
 
   private fun ExportDateRange.label(): String =
     when (this) {

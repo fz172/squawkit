@@ -10,12 +10,19 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueMeterTarget
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.ComplianceType
 import dev.fanfly.wingslog.task.InspectionRule
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.MeterRule
+import dev.fanfly.wingslog.task.SeasonalRule
+import dev.fanfly.wingslog.task.TaskOrigin
+import dev.fanfly.wingslog.task.TaskOriginKind
+import dev.fanfly.wingslog.task.TaskSourceKind
+import dev.fanfly.wingslog.task.TimeRule
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Capabilities
@@ -33,6 +40,7 @@ import dev.fanfly.wingslog.thing.Technician
 import dev.fanfly.wingslog.thing.Thing
 import dev.fanfly.wingslog.thing.ThingTemplate
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import org.junit.Test
@@ -1069,7 +1077,7 @@ class GenericExportLayoutTest {
         carEntries.entries.first { it.key.endsWith("20_Mechanics.csv") }.value
 
       assertThat(carServicesCsv.lineSequence().first()).isEqualTo(
-        "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
+        "Title,Status,Type,Reference #,Authority,Schedule,Last Complied - Date," +
           "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes,Service Details," +
           "Attachments"
       )
@@ -1100,7 +1108,7 @@ class GenericExportLayoutTest {
       val boatRecordsCsv =
         boatEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
       assertThat(boatServicesCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
+        "Title,Status,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
           "Next Due - Meter,One-Time,Notes,Attachments"
       )
       assertThat(boatIssuesCsv).contains(",DIW,")
@@ -1125,7 +1133,7 @@ class GenericExportLayoutTest {
       val bikeIssuesCsv =
         bikeEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
       assertThat(bikeServicesCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
+        "Title,Status,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
           "Next Due - Meter,One-Time,Notes,Attachments"
       )
       assertThat(bikeRecordsCsv).doesNotContain("Cert Type")
@@ -1147,7 +1155,7 @@ class GenericExportLayoutTest {
       val homeLogsCsv =
         homeEntries.entries.first { it.key.endsWith("01_Work_Logs.csv") }.value
       assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
+        "Title,Status,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
       )
       assertThat(homeIssuesCsv).contains(",Urgent,")
       assertThat(homeIssuesCsv).doesNotContain(",AOG,")
@@ -1171,7 +1179,7 @@ class GenericExportLayoutTest {
       val customIssuesCsv =
         customEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
       assertThat(customTasksCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
+        "Title,Status,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
       )
       assertThat(customLogsCsv).doesNotContain("Cert Type")
       assertThat(customPeopleCsv.trimEnd().lines()).containsExactly("Name", "Pat").inOrder()
@@ -1268,7 +1276,7 @@ class GenericExportLayoutTest {
         legacyHome.entries.first { it.key.endsWith("01_Work_Logs.csv") }.value
 
       assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
-        "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
+        "Title,Status,Type,Reference #,Authority,Schedule,Last Complied - Date," +
           "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes," +
           "Maintenance Task Details,Attachments"
       )
@@ -1621,5 +1629,106 @@ class GenericExportLayoutTest {
     assertThat(pdfText).contains("118\\) ->")
     assertThat(pdfText).contains("https://nhtsa.gov/recall/123")
   }
+
+  @Test
+  fun bikeAndHomeExportMultiMeterTargetsPrimaryFallbackAndScheduleQualifiersAcrossFormats() =
+    runTest {
+      val multiMeterBikeTask = MaintenanceTask(
+        id = "bike-drivetrain",
+        title = "Drivetrain Service",
+        rules = listOf(
+          InspectionRule(meter_rule = MeterRule(meter_key = MeterKeys.ODOMETER, interval = 500f)),
+          InspectionRule(meter_rule = MeterRule(meter_key = MeterKeys.RIDE_HOURS, interval = 50f)),
+        ),
+        origin = TaskOrigin(
+          kind = TaskOriginKind.TASK_ORIGIN_KIND_PRE_CURATED,
+          source_kind = TaskSourceKind.TASK_SOURCE_KIND_COMMON_PRACTICE,
+        ),
+      )
+      val calendarOnlyBikeTask = MaintenanceTask(
+        id = "bike-anniv",
+        title = "Frame Inspection",
+        rules = listOf(
+          InspectionRule(
+            time_rule = TimeRule(interval_months = 12, due_on_anniversary = true)
+          )
+        ),
+      )
+      val bikeLog = MaintenanceLog(
+        id = "bike-log-1",
+        timestamp = WireInstant.parse("2026-04-01T00:00:00Z"),
+        inspection_ids = listOf(multiMeterBikeTask.id, calendarOnlyBikeTask.id),
+        readings = listOf(
+          MeterReading(meter_key = MeterKeys.ODOMETER, value_ = 1200.0),
+          MeterReading(meter_key = MeterKeys.RIDE_HOURS, value_ = 85.0),
+        ),
+      )
+      val bikeRaw = rawEntries(
+        thing = Thing(id = "bike-multi", name = "Gravel"),
+        template = CanonicalTemplates.BIKE,
+        logs = listOf(bikeLog),
+        tasks = listOf(multiMeterBikeTask, calendarOnlyBikeTask),
+        lastCompliedByTaskId = mapOf(
+          multiMeterBikeTask.id to bikeLog,
+          calendarOnlyBikeTask.id to bikeLog,
+        ),
+        dueByTaskId = mapOf(
+          multiMeterBikeTask.id to DueMetadata(
+            nextDueEngine = 135f,
+            nextDueMeterKey = MeterKeys.RIDE_HOURS,
+            nextDueMeters = listOf(
+              DueMeterTarget(MeterKeys.ODOMETER, 1700f),
+              DueMeterTarget(MeterKeys.RIDE_HOURS, 135f),
+            ),
+            status = DueStatus.NORMAL,
+          ),
+          calendarOnlyBikeTask.id to DueMetadata(
+            nextDueDate = LocalDate(2027, 4, 1),
+            status = DueStatus.NORMAL,
+          ),
+        ),
+      )
+      val bikeServicesCsv =
+        bikeRaw.entries.first { it.key.endsWith("10_Services.csv") }.value.decodeToString()
+      val bikeWorkbook =
+        readZipEntries(bikeRaw.entries.first { it.key.endsWith(".xlsx") }.value).values.joinToString("\n")
+      val bikePdf = bikeRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+      // Multi-meter rules emit both odometer and ride_hours targets across lines.
+      assertThat(bikeServicesCsv).contains("1200 mi\n85.0 hrs")
+      assertThat(bikeServicesCsv).contains("1700 mi\n135.0 hrs")
+      // Calendar-only task falls back to Bike's primary meter (odometer), not engine_hours.
+      assertThat(bikeServicesCsv).contains(",2026-04-01,1200 mi,2027-04-01,")
+      assertThat(bikeServicesCsv).contains("Every 12 months (anniversary)")
+      assertThat(bikeServicesCsv).contains("Common practice")
+      assertThat(bikeServicesCsv).doesNotContain("Curated")
+      assertThat(bikeWorkbook).contains("1700 mi\n135.0 hrs")
+      assertThat(bikePdf).contains("(1700 mi)")
+      assertThat(bikePdf).contains("(135.0 hrs)")
+      assertThat(bikePdf).contains("(Source)")
+
+      // Home seasonal rule with day_of_month renders ordinal day in 10_Maintenance_Tasks.csv and PDF.
+      val homeSeasonalTask = MaintenanceTask(
+        id = "home-gutters",
+        title = "Clean Gutters",
+        rules = listOf(
+          InspectionRule(seasonal_rule = SeasonalRule(months = listOf(4, 10), day_of_month = 15))
+        ),
+      )
+      val homeEntries = entries(
+        thing = home(),
+        template = CanonicalTemplates.HOME,
+        tasks = listOf(homeSeasonalTask),
+        dueByTaskId = mapOf(
+          homeSeasonalTask.id to DueMetadata(
+            nextDueDate = LocalDate(2026, 10, 15),
+            status = DueStatus.NORMAL,
+          )
+        ),
+      )
+      val homeTasksCsv =
+        homeEntries.entries.first { it.key.endsWith("10_Maintenance_Tasks.csv") }.value
+      assertThat(homeTasksCsv).contains("Every April & October (15th)")
+    }
 
 }

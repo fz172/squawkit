@@ -10,11 +10,19 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.task.ForceCompliedStatus
 import dev.fanfly.wingslog.task.InspectionRule
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.MeterRule
+import dev.fanfly.wingslog.task.OnConditionRule
+import dev.fanfly.wingslog.task.SeasonalRule
+import dev.fanfly.wingslog.task.TaskOrigin
+import dev.fanfly.wingslog.task.TaskOriginKind
+import dev.fanfly.wingslog.task.TaskSourceKind
+import dev.fanfly.wingslog.task.TimeRule
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Component
@@ -27,6 +35,7 @@ import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.SquawkDismissReason
 import dev.fanfly.wingslog.thing.Thing
 import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import org.junit.Test
@@ -101,7 +110,7 @@ class LogbookExportArchiveBuilderTest {
     assertThat(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
       .doesNotContain("Task ID")
     assertThat(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
-      .doesNotContain("Status")
+      .contains("Status")
     assertThat(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
       .contains("One-Time")
     assertThat(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
@@ -568,7 +577,7 @@ class LogbookExportArchiveBuilderTest {
     val tasksCsv = entries.entries.first { it.key.endsWith("10_Tasks.csv") }
       .value.bytes.decodeToString()
 
-    assertThat(tasksCsv).contains("Title,Component,Type")
+    assertThat(tasksCsv).contains("Title,Status,Component,Type")
     assertThat(tasksCsv).contains("Engine")
   }
 
@@ -1712,6 +1721,166 @@ class LogbookExportArchiveBuilderTest {
       assertThat(pdfText).contains("https://example.com/sb")
       assertThat(pdfText).doesNotContain("\\(p. 0\\)")
     }
+
+  @Test
+  fun buildEntries_exportsTaskStatusForceCompliedOverrideOriginAndScheduleDetails() = runTest {
+    val forceDueTask = MaintenanceTask(
+      id = "task-overdue",
+      title = "Annual Inspection",
+      rules = listOf(
+        InspectionRule(
+          time_rule = TimeRule(
+            interval_months = 12,
+            creation_date = WireInstant.parse("2024-05-01T00:00:00Z"),
+            due_on_anniversary = false,
+          )
+        )
+      ),
+      force_due_date = WireInstant.parse("2026-04-01T00:00:00Z"),
+      force_due_meter = MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 2500.0),
+      force_complied_status = ForceCompliedStatus(
+        complied_date = WireInstant.parse("2025-05-15T00:00:00Z"),
+        complied_meter = MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 2350.0),
+      ),
+      origin = TaskOrigin(
+        kind = TaskOriginKind.TASK_ORIGIN_KIND_AI_DOCUMENT,
+        source_kind = TaskSourceKind.TASK_SOURCE_KIND_DOCUMENT,
+        citation = "Cessna 172 MM",
+        page_ref = "p. 2-14",
+      ),
+    )
+    val oneTimeCompliedTask = MaintenanceTask(
+      id = "task-onetime",
+      title = "SB 2024-01 Wing Bolt",
+      is_one_time = true,
+      origin = TaskOrigin(
+        kind = TaskOriginKind.TASK_ORIGIN_KIND_PRE_CURATED,
+        source_kind = TaskSourceKind.TASK_SOURCE_KIND_MANUFACTURER_SCHEDULE,
+        citation = "SB 2024-01",
+      ),
+    )
+    val logSupersedesForceTask = MaintenanceTask(
+      id = "task-log-wins",
+      title = "Magneto 500hr",
+      force_complied_status = ForceCompliedStatus(
+        complied_date = WireInstant.parse("2025-01-01T00:00:00Z"),
+        complied_meter = MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 400.0),
+      ),
+      rules = listOf(
+        InspectionRule(meter_rule = MeterRule(meter_key = MeterKeys.ENGINE_HOURS, interval = 500f))
+      ),
+      origin = TaskOrigin(
+        kind = TaskOriginKind.TASK_ORIGIN_KIND_AI_LOG_BACKFILL,
+        source_kind = TaskSourceKind.TASK_SOURCE_KIND_LOGS,
+      ),
+    )
+    val onConditionTask = MaintenanceTask(
+      id = "task-oncond",
+      title = "Pitot Static Check",
+      rules = listOf(InspectionRule(on_condition_rule = OnConditionRule(description = "As needed"))),
+      origin = TaskOrigin(
+        kind = TaskOriginKind.TASK_ORIGIN_KIND_USER,
+        source_kind = TaskSourceKind.TASK_SOURCE_KIND_COMMON_PRACTICE,
+      ),
+    )
+    val seasonalTask = MaintenanceTask(
+      id = "task-seasonal",
+      title = "Baffle Seal Inspection",
+      rules = listOf(
+        InspectionRule(seasonal_rule = SeasonalRule(months = listOf(4, 10), day_of_month = 15))
+      ),
+    )
+
+    val newerLog = MaintenanceLog(
+      id = "log-mag",
+      timestamp = WireInstant.parse("2026-02-10T00:00:00Z"),
+      inspection_ids = listOf(logSupersedesForceTask.id),
+      readings = listOf(MeterReading(meter_key = MeterKeys.ENGINE_HOURS, value_ = 900.0)),
+    )
+    val plane = airplane("plane-t10", "Cessna", "172", "172001", "N12345")
+    val tasks = listOf(
+      forceDueTask,
+      oneTimeCompliedTask,
+      logSupersedesForceTask,
+      onConditionTask,
+      seasonalTask,
+    )
+    val bundle = thingBundle(
+      logs = listOf(newerLog),
+      thing = plane,
+    ).copy(
+      tasks = tasks,
+      tasksById = tasks.associateBy { it.id },
+      lastCompliedByTaskId = mapOf(logSupersedesForceTask.id to newerLog),
+      dueByTaskId = mapOf(
+        forceDueTask.id to DueMetadata(
+          nextDueDate = LocalDate(2026, 4, 1),
+          nextDueEngine = 2500f,
+          nextDueMeterKey = MeterKeys.AIRFRAME_HOURS,
+          status = DueStatus.OVERDUE,
+        ),
+        oneTimeCompliedTask.id to DueMetadata(
+          status = DueStatus.COMPLIED,
+          compliedDate = LocalDate(2026, 3, 10),
+        ),
+        logSupersedesForceTask.id to DueMetadata(
+          nextDueEngine = 1400f,
+          nextDueMeterKey = MeterKeys.ENGINE_HOURS,
+          status = DueStatus.DUE_SOON,
+        ),
+        onConditionTask.id to DueMetadata(
+          isOnCondition = true,
+          status = DueStatus.NORMAL,
+        ),
+        seasonalTask.id to DueMetadata(
+          nextDueDate = LocalDate(2026, 10, 15),
+          status = DueStatus.NORMAL,
+        ),
+      ),
+    )
+
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (364)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val tasksCsv = requireNotNull(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
+    val header = tasksCsv.lineSequence().first()
+    assertThat(header).isEqualTo(
+      "Title,Status,Component,Type,Reference #,Authority,Schedule,Last Complied - Date," +
+        "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes,Task Details," +
+        "Source,Attachments"
+    )
+    assertThat(tasksCsv).contains(",Overdue,")
+    assertThat(tasksCsv).contains(",Complied (2026-03-10),")
+    assertThat(tasksCsv).contains(",Due Soon,")
+    assertThat(tasksCsv).contains(",On Condition,")
+    assertThat(tasksCsv).contains("2025-05-15 (force complied)")
+    assertThat(tasksCsv).contains("2350.0 hrs (force complied)")
+    assertThat(tasksCsv).contains("2026-04-01 (override)")
+    assertThat(tasksCsv).contains("2500.0 hrs (override)")
+    assertThat(tasksCsv).contains("Every 12 months (from 2024-05-01)")
+    assertThat(tasksCsv).contains("Every April & October (15th)")
+    assertThat(tasksCsv).contains("Cessna 172 MM (p. 2-14)")
+    assertThat(tasksCsv).contains("Manufacturer schedule - SB 2024-01")
+    assertThat(tasksCsv).contains("Logs")
+    assertThat(tasksCsv).contains("Common practice")
+    assertThat(tasksCsv).doesNotContain("AI (")
+    assertThat(tasksCsv).doesNotContain("Curated")
+    // Newer real log supersedes the older 2025-01-01 force-complied entry.
+    assertThat(tasksCsv).contains("2026-02-10,900.0 hrs")
+    assertThat(tasksCsv).doesNotContain("2025-01-01 (force complied)")
+  }
 
   private fun thingBundle(
     logs: List<MaintenanceLog>,

@@ -9,6 +9,9 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.task.TaskOrigin
+import dev.fanfly.wingslog.task.TaskOriginKind
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.Spec
@@ -172,6 +175,7 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(headers["10 Tasks"]).containsExactly(
       "Title",
+      "Status",
       "Comp.",
       "Type",
       "Ref #",
@@ -220,6 +224,7 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(carHeaders["10 Services"]).containsExactly(
       "Title",
+      "Status",
       "Type",
       "Ref #",
       "Auth.",
@@ -262,6 +267,7 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(boatHeaders["10 Services"]).containsExactly(
       "Title",
+      "Status",
       "Schedule",
       "Last Date",
       "Last Meter",
@@ -291,6 +297,7 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(bikeHeaders["10 Services"]).containsExactly(
       "Title",
+      "Status",
       "Schedule",
       "Last Date",
       "Last Meter",
@@ -320,6 +327,7 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(homeHeaders["10 Maintenance Tasks"]).containsExactly(
       "Title",
+      "Status",
       "Schedule",
       "Last Date",
       "Next Date",
@@ -347,11 +355,67 @@ class PdfExportWriterTest {
     ).inOrder()
     assertThat(customHeaders["10 Tasks"]).containsExactly(
       "Title",
+      "Status",
       "Schedule",
       "Last Date",
       "Next Date",
       "One-Time",
       "Notes",
+      "Attachments",
+    ).inOrder()
+
+    // Verify 16-column Airplane Tasks table (with Status + Source) renders clean headers.
+    val planeWithSourceBundle = ThingBundle(
+      thing = ThingInflater.inflate(
+        Thing(id = "plane-src", spec = listOf(Spec(key = "tail_number", value_ = "N12345"))),
+        AirplaneTemplate.TEMPLATE,
+      ),
+      logs = emptyList(),
+      tasks = listOf(
+        MaintenanceTask(
+          id = "t-src",
+          title = "Annual",
+          origin = TaskOrigin(kind = TaskOriginKind.TASK_ORIGIN_KIND_AI_DOCUMENT, citation = "POH"),
+        )
+      ),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = emptyList(),
+      tasksById = emptyMap(),
+      squawksById = emptyMap(),
+      techniciansById = emptyMap(),
+    )
+    val plane16Pdf = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(planeWithSourceBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.PDF),
+      ),
+      bundles = listOf(planeWithSourceBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    ).first { it.path.endsWith(".pdf") }.bytes.decodeToString()
+    assertThat(extractAllSectionHeaders(plane16Pdf)["10 Tasks"]).containsExactly(
+      "Title",
+      "Status",
+      "Comp.",
+      "Type",
+      "Ref #",
+      "Auth.",
+      "Schedule",
+      "Last Date",
+      "Last Meter",
+      "Next Date",
+      "Next Meter",
+      "One-Time",
+      "Notes",
+      "Details",
+      "Source",
       "Attachments",
     ).inOrder()
   }

@@ -10,6 +10,7 @@ import dev.fanfly.wingslog.feature.tasks.datamanager.forcedDueMeter
 import dev.fanfly.wingslog.feature.tasks.datamanager.meterIntervalFor
 import dev.fanfly.wingslog.feature.tasks.datamanager.toDueDate
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueMeterTarget
 import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.SeasonalRule
@@ -129,6 +130,11 @@ class TaskDueManagerImpl(
         nextDueDate = nextDueDate,
         nextDueEngine = nextDueEngine,
         nextDueMeterKey = forcedMeterKey,
+        nextDueMeters = if (nextDueEngine != null) {
+          listOf(DueMeterTarget(forcedMeterKey, nextDueEngine))
+        } else {
+          emptyList()
+        },
         status = status
       )
     }
@@ -139,6 +145,7 @@ class TaskDueManagerImpl(
     var isOnCondition = false
     var isImmediate = false
     var nextDueMeterKey: String? = null
+    val meterTargets = mutableListOf<DueMeterTarget>()
     // Which rule is *closest to due*, measured in its own meter. Picking the smallest raw
     // `nextDueEngine` compared a 5,000-mile oil change against a 100-hour inspection and let the
     // arithmetic decide; remaining-until-due is the only comparison meaningful across units.
@@ -146,6 +153,15 @@ class TaskDueManagerImpl(
     // Sized by the winning rule's interval; null when a linked rule supplied the due, which
     // carries no interval of its own.
     var dueSoonWindow: Float? = null
+
+    fun recordMeterTarget(meterKey: String, calculated: Float) {
+      val existingIndex = meterTargets.indexOfFirst { it.meterKey == meterKey }
+      if (existingIndex < 0) {
+        meterTargets += DueMeterTarget(meterKey, calculated)
+      } else if (calculated < meterTargets[existingIndex].value) {
+        meterTargets[existingIndex] = DueMeterTarget(meterKey, calculated)
+      }
+    }
 
     for (rule in card.rules) {
       val timeRule = rule.time_rule
@@ -198,6 +214,7 @@ class TaskDueManagerImpl(
           val base = latestLog?.readingFor(meterKey)
             ?.toFloat() ?: 0f
           val calculated = base + interval
+          recordMeterTarget(meterKey, calculated)
           val remaining = calculated - currentReading(meterKey)
           if (nextDueRemaining == null || remaining < nextDueRemaining) {
             nextDueEngine = calculated
@@ -248,6 +265,10 @@ class TaskDueManagerImpl(
               // otherwise a mileage parent hands down a number read as hours.
               val pMeterKey =
                 parentMetadata.nextDueMeterKey ?: card.defaultMeterKey()
+              val inheritedTargets = parentMetadata.nextDueMeters.ifEmpty {
+                listOf(DueMeterTarget(pMeterKey, pNextEngine))
+              }
+              inheritedTargets.forEach { target -> recordMeterTarget(target.meterKey, target.value) }
               val pRemaining = pNextEngine - currentReading(pMeterKey)
               if (nextDueRemaining == null || pRemaining < nextDueRemaining) {
                 nextDueEngine = pNextEngine
@@ -296,10 +317,18 @@ class TaskDueManagerImpl(
             ?.let { (meterKey, interval) ->
               if (interval > 0f) {
                 val current = currentReading(meterKey)
-                nextDueEngine = nextDueEngine?.let { e ->
-                  var advanced = e + interval
+                val targetIndex = meterTargets.indexOfFirst { it.meterKey == meterKey }
+                if (targetIndex >= 0) {
+                  var advanced = meterTargets[targetIndex].value + interval
                   while (advanced <= current) advanced += interval
-                  advanced
+                  meterTargets[targetIndex] = DueMeterTarget(meterKey, advanced)
+                }
+                if (nextDueMeterKey == meterKey) {
+                  nextDueEngine = nextDueEngine?.let { e ->
+                    var advanced = e + interval
+                    while (advanced <= current) advanced += interval
+                    advanced
+                  }
                 }
               }
             }
@@ -330,6 +359,7 @@ class TaskDueManagerImpl(
       // Set by whichever rule produced nextDueEngine above. Without it every card fell back to
       // hours, so a car scheduled in miles still read "5000.0 HRS" (#759).
       nextDueMeterKey = nextDueMeterKey,
+      nextDueMeters = meterTargets.toList(),
       isOnCondition = isOnCondition,
       isImmediate = isImmediate,
       status = status
