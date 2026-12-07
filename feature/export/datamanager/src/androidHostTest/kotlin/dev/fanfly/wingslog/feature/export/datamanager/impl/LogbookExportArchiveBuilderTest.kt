@@ -313,8 +313,8 @@ class LogbookExportArchiveBuilderTest {
     assertThat(squawkCsv).doesNotContain("Dismiss Reason")
     assertThat(squawkCsv).doesNotContain("Addressed By - Date")
     assertThat(squawkCsv).contains("Oil seep")
-    assertThat(squawkCsv).contains("Addressed")
-    assertThat(squawkCsv).contains("2024-05-14 - Resolved squawk")
+    assertThat(squawkCsv).contains(",Addressed,2024-05-14,Resolved squawk,")
+    assertThat(squawkCsv).doesNotContain("2024-05-14 - Resolved squawk")
     assertThat(squawkCsv).contains("Legacy note")
     assertThat(squawkCsv).contains("Dismissed - Obsolete")
     assertThat(workbookText).contains("11 Squawks")
@@ -1966,10 +1966,10 @@ class LogbookExportArchiveBuilderTest {
       requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
 
     assertThat(squawksCsv).contains(
-      "2024-11-12,Right brake spongy,,Unknown,Addressed,2025-05-10,2025-05-10 - Replaced brake pads,"
+      "2024-11-12,Right brake spongy,,Unknown,Addressed,2025-05-10,Replaced brake pads,"
     )
     assertThat(squawksCsv).contains(
-      "2025-09-20,Oil cooler seepage,,Unknown,Addressed,2026-02-15,2026-02-15 - Replaced oil cooler assembly and pressure-tested entire o...,"
+      "2025-09-20,Oil cooler seepage,,Unknown,Addressed,2026-02-15,Replaced oil cooler assembly and pressure-tested entire...,"
     )
     assertThat(squawksCsv).contains(
       "2025-08-01,Missing log ref,,Unknown,Addressed,,[deleted],"
@@ -1980,8 +1980,10 @@ class LogbookExportArchiveBuilderTest {
     assertThat(squawksCsv).contains(
       "2025-11-04,Cabin door seal,,Unknown,Open,,,"
     )
+    assertThat(squawksCsv).doesNotContain("2025-05-10 - Replaced")
+    assertThat(squawksCsv).doesNotContain("2026-02-15 - Replaced")
 
-    assertThat(workbookText).contains("2026-02-15 - Replaced oil cooler assembly and pressure-tested entire o...")
+    assertThat(workbookText).contains("Replaced oil cooler assembly and pressure-tested entire...")
     assertThat(pdfText).contains("(2026-02-15)")
     assertThat(pdfText).contains("Addressed By")
   }

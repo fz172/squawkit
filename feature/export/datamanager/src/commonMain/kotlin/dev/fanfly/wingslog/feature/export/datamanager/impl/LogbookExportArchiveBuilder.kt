@@ -1171,7 +1171,7 @@ class LogbookExportArchiveBuilder(
             squawk.priority.label(lexicon),
             squawk.statusLabel(),
             squawk.actionDate(bundle, timeZone),
-            squawk.addressedByCell(bundle, timeZone),
+            squawk.addressedByCell(bundle),
             squawk.attachments.attachmentCell(attachments, bundle),
           )
         )
@@ -2482,20 +2482,17 @@ class LogbookExportArchiveBuilder(
 
   private fun Squawk.addressedByCell(
     bundle: ThingBundle,
-    timeZone: TimeZone,
   ): String {
     if (addressed_by_log_id.isBlank()) return ""
     val log = bundle.resolveLog(addressed_by_log_id) ?: return "[deleted]"
-    val dateText = log.timestamp.date(timeZone)
     val collapsed = log.work_description.trim().replace(Regex("\\s+"), " ")
-    val summary = if (collapsed.length > MAX_ADDRESSED_BY_SUMMARY_CHARS) {
-      collapsed.take(MAX_ADDRESSED_BY_SUMMARY_CHARS - 3).trimEnd() + "..."
-    } else {
-      collapsed
-    }
-    return listOf(dateText, summary)
-      .filter { it.isNotEmpty() }
-      .joinToString(" - ")
+    if (collapsed.length <= MAX_ADDRESSED_BY_SUMMARY_CHARS) return collapsed
+    val prefix = collapsed.take(MAX_ADDRESSED_BY_SUMMARY_CHARS - 3)
+    val trimmed = prefix.lastIndexOf(' ')
+      .takeIf { it >= MAX_ADDRESSED_BY_SUMMARY_CHARS / 2 }
+      ?.let { prefix.substring(0, it) }
+      ?: prefix
+    return trimmed.trimEnd() + "..."
   }
 
   /**
