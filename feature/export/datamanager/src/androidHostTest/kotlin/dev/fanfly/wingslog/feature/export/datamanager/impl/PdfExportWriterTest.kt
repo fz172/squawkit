@@ -718,4 +718,62 @@ class PdfExportWriterTest {
       .replace("\\(", "(")
       .replace("\\)", ")")
       .replace("\\\\", "\\")
+
+  @Test
+  fun write_keepsSummarySectionTitleWithFirstCardAcrossPageBreak() {
+    val doc = ThingPdfDocument(
+      title = "Civic",
+      subtitle = "Honda Civic - SquawkIt vehicle export PDF",
+      summarySections = listOf(
+        PdfSummarySection(
+          title = "Export",
+          cards = listOf(
+            PdfSummaryCard(
+              rows = (1..6).map { PdfSummaryRow("Field $it", "Value $it") }
+            )
+          ),
+        ),
+        PdfSummarySection(
+          title = "Vehicle",
+          cards = listOf(
+            PdfSummaryCard(
+              rows = (1..6).map { PdfSummaryRow("Spec $it", "SpecValue $it") }
+            )
+          ),
+        ),
+        PdfSummarySection(
+          title = "Summary",
+          cards = listOf(
+            PdfSummaryCard(
+              rows = (1..4).map { PdfSummaryRow("Metric $it", "$it") }
+            )
+          ),
+        ),
+        PdfSummarySection(
+          title = "Collaborators",
+          cards = listOf(
+            PdfSummaryCard(
+              rows = listOf(
+                PdfSummaryRow("Owner (Host)", "Jane Pilot"),
+                PdfSummaryRow("Co-owner", "Alex Partner"),
+                PdfSummaryRow("Mechanic", "Sam Wrench"),
+              )
+            )
+          ),
+        ),
+      ),
+      tableSections = emptyList(),
+    )
+
+    val pdfText = writer.write(doc).decodeToString()
+    val pageStreams = Regex("""stream\n(.*?)\nendstream""", RegexOption.DOT_MATCHES_ALL)
+      .findAll(pdfText)
+      .map { it.groupValues[1] }
+      .toList()
+
+    assertThat(pageStreams).hasSize(2)
+    assertThat(pageStreams[0]).doesNotContain("(Collaborators)")
+    assertThat(pageStreams[1]).contains("(Collaborators)")
+    assertThat(pageStreams[1]).contains("(Jane Pilot)")
+  }
 }
