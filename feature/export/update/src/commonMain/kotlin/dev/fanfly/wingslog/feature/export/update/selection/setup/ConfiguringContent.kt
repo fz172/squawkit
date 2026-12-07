@@ -25,6 +25,7 @@ internal fun ConfiguringContent(
   onSelectAll: () -> Unit,
   onClearAll: () -> Unit,
   onToggleFormat: (ExportFormat) -> Unit,
+  onToggleIncludeRawDataLogs: (Boolean) -> Unit,
   onDateRangeChange: (DateRangeOption) -> Unit,
   onCustomRangeChange: (LocalDate, LocalDate) -> Unit,
   onNavigateToHistory: () -> Unit,
@@ -45,6 +46,7 @@ internal fun ConfiguringContent(
       onSelectAll = onSelectAll,
       onClearAll = onClearAll,
       onToggleFormat = onToggleFormat,
+      onToggleIncludeRawDataLogs = onToggleIncludeRawDataLogs,
       onDateRangeChange = onDateRangeChange,
       onCustomRangeChange = onCustomRangeChange,
       modifier = Modifier

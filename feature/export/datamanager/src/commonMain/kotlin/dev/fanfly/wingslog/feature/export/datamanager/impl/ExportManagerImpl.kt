@@ -32,6 +32,7 @@ import kotlin.time.Clock
 class ExportManagerImpl(
   private val aggregator: LogbookExportAggregator,
   private val attachmentExportResolver: AttachmentExportResolver,
+  private val dataLogExportResolver: DataLogExportResolver,
   private val archiveBuilder: LogbookExportArchiveBuilder,
   private val templateRegistry: TemplateRegistry,
   private val zipFileWriter: ZipFileWriter,
@@ -69,6 +70,13 @@ class ExportManagerImpl(
     val attachmentManifests = bundles.associate { bundle ->
       bundle.thing.id to attachmentExportResolver.resolve(bundle)
     }
+    val dataLogManifests = if (request.includeRawDataLogs) {
+      bundles.associate { bundle ->
+        bundle.thing.id to dataLogExportResolver.resolve(bundle)
+      }
+    } else {
+      emptyMap()
+    }
     // The one line that says whether this export is whole. Nothing else did: the ZIP carries the
     // notes, but a pilot reporting "it looks fine" and a log showing nothing were indistinguishable.
     val embedded = attachmentManifests.values.sumOf { it.byAttachmentId.size }
@@ -91,6 +99,7 @@ class ExportManagerImpl(
       request = request,
       bundles = bundles,
       attachmentManifests = attachmentManifests,
+      dataLogManifests = dataLogManifests,
       generatedAt = generatedAt,
       timeZone = timeZone,
     )

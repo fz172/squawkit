@@ -1,10 +1,14 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import com.google.common.truth.Truth.assertThat
+import dev.fanfly.wingslog.core.model.id.value
 import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.core.template.MeterKeys
+import dev.fanfly.wingslog.datalog.DataLog
+import dev.fanfly.wingslog.datalog.DataLogFormat
 import dev.fanfly.wingslog.feature.comments.datamanager.CommentManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
+import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
@@ -15,6 +19,7 @@ import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
+import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.TechnicianId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
@@ -70,6 +75,7 @@ class LogbookExportAggregatorTest {
     components: List<Component> = emptyList(),
     squawks: List<Squawk> = emptyList(),
     comments: List<Comment> = emptyList(),
+    dataLogs: List<DataLog> = emptyList(),
   ): LogbookExportAggregator {
     val fleetManager = mockk<FleetManager> {
       every { loadThing(ThingId(thingId)) } returns flowOf(
@@ -110,7 +116,7 @@ class LogbookExportAggregatorTest {
       squawkManager = squawkManager,
       technicianManager = mockk<TechnicianManager>(relaxed = true),
       dataLogManager = mockk<DataLogManager> {
-        every { observe(thing) } returns flowOf(emptyList())
+        every { observe(thing) } returns flowOf(dataLogs)
       },
       commentManager = mockk<CommentManager> {
         every { observeAllComments(thing) } returns flowOf(comments)
@@ -699,4 +705,45 @@ class LogbookExportAggregatorTest {
     }
 
   private fun cSquawkPostFix(comment: Comment): Comment = comment
+
+  @Test
+  fun collect_customRange_filtersDataLogsByStartAndKeepsFullDurationsMap() = runTest {
+    val preDataLog = DataLog(
+      id = DataLogId("dl-pre"),
+      format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X,
+      start = WireInstant.parse("2024-11-10T10:00:00Z"),
+      duration_seconds = 1800,
+    )
+    val inLate = DataLog(
+      id = DataLogId("dl-late"),
+      format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X,
+      start = WireInstant.parse("2025-09-12T14:00:00Z"),
+      duration_seconds = 3600,
+    )
+    val inEarly = DataLog(
+      id = DataLogId("dl-early"),
+      format = DataLogFormat.DATA_LOG_FORMAT_DYNON_SKYVIEW,
+      start = WireInstant.parse("2025-03-04T09:15:00Z"),
+      duration_seconds = 2400,
+    )
+    val agg = aggregator(dataLogs = listOf(inLate, preDataLog, inEarly))
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.Custom(LocalDate(2025, 1, 1), LocalDate(2025, 12, 31)),
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.dataLogs.map { it.dataLogId.value })
+      .containsExactly("dl-early", "dl-late")
+      .inOrder()
+    assertThat(bundle.dataLogDurationsById).containsExactly(
+      "dl-pre", 1800,
+      "dl-late", 3600,
+      "dl-early", 2400,
+    )
+  }
 }

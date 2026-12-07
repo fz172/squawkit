@@ -1,6 +1,7 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import dev.fanfly.wingslog.core.template.CurrentReading
+import dev.fanfly.wingslog.datalog.DataLog
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.thing.Comment
@@ -37,4 +38,6 @@ data class ThingBundle(
   val exporterUid: String? = null,
   /** Non-deleted comments on exported squawks and tasks (#1478). */
   val comments: List<Comment> = emptyList(),
+  /** Date-filtered flight data logs for this thing, oldest first (#1479). */
+  val dataLogs: List<DataLog> = emptyList(),
 )

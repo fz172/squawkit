@@ -5,6 +5,10 @@
   <!-- Setup: report formats -->
   <string name="export_formats_section">Report formats</string>
   <string name="export_format_pick_one">Pick at least one format</string>
+  <string name="export_data_logs_section">Flight data</string>
+  <string name="export_include_raw_data_logs_title">Include raw telemetry files</string>
+  <string name="export_include_raw_data_logs_subtitle">Add <xliff:g example="3">%1$d</xliff:g> original avionics files (<xliff:g example="4.2 MB">%2$s</xliff:g>) to the ZIP</string>
+  <string name="export_include_raw_data_logs_subtitle_one">Add 1 original avionics file (<xliff:g example="1.4 MB">%1$s</xliff:g>) to the ZIP</string>
 
   <!-- Setup: what to export. The section title is core:sharedassets' your_stuff — the list spans
        every template on the account, exactly as the switcher does. -->

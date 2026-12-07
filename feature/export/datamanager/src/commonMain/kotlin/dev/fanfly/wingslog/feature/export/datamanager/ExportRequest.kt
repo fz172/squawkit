@@ -14,4 +14,6 @@ data class ExportRequest(
   /** Snapshot of the resolved automatic-delivery destination, if any. */
   val destinationEmail: String? = null,
   val destinationEmailSource: String? = null,
+  /** When true, bundle un-gzipped raw telemetry files under `<thingFolder>/data_logs/` (#1479). */
+  val includeRawDataLogs: Boolean = false,
 )

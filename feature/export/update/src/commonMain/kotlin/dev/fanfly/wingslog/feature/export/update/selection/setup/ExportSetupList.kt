@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import dev.fanfly.wingslog.core.ui.grouped.GroupedRowGroup
 import dev.fanfly.wingslog.core.ui.grouped.GroupedSection
+import dev.fanfly.wingslog.core.ui.grouped.GroupedSwitchRow
+import dev.fanfly.wingslog.core.ui.text.formatFileSize
 import dev.fanfly.wingslog.core.ui.theme.Spacing
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.update.selection.DateRangeOption
@@ -23,6 +25,10 @@ import org.jetbrains.compose.resources.stringResource
 import wingslog.core.sharedassets.generated.resources.your_stuff
 import wingslog.feature.export.sharedassets.generated.resources.Res
 import wingslog.feature.export.sharedassets.generated.resources.export_clear_all
+import wingslog.feature.export.sharedassets.generated.resources.export_data_logs_section
+import wingslog.feature.export.sharedassets.generated.resources.export_include_raw_data_logs_subtitle
+import wingslog.feature.export.sharedassets.generated.resources.export_include_raw_data_logs_subtitle_one
+import wingslog.feature.export.sharedassets.generated.resources.export_include_raw_data_logs_title
 import wingslog.feature.export.sharedassets.generated.resources.export_select_all
 import wingslog.core.sharedassets.generated.resources.Res as CoreRes
 
@@ -33,6 +39,7 @@ internal fun ExportSetupList(
   onSelectAll: () -> Unit,
   onClearAll: () -> Unit,
   onToggleFormat: (ExportFormat) -> Unit,
+  onToggleIncludeRawDataLogs: (Boolean) -> Unit,
   onDateRangeChange: (DateRangeOption) -> Unit,
   onCustomRangeChange: (LocalDate, LocalDate) -> Unit,
   modifier: Modifier = Modifier,
@@ -89,6 +96,35 @@ internal fun ExportSetupList(
 
     item {
       FormatSection(formats = state.formats, onToggleFormat = onToggleFormat)
+    }
+
+    if (state.selectedDataLogCount > 0) {
+      item {
+        val subtitle = if (state.selectedDataLogCount == 1) {
+          stringResource(
+            Res.string.export_include_raw_data_logs_subtitle_one,
+            state.selectedRawDataLogSizeBytes.formatFileSize(),
+          )
+        } else {
+          stringResource(
+            Res.string.export_include_raw_data_logs_subtitle,
+            state.selectedDataLogCount,
+            state.selectedRawDataLogSizeBytes.formatFileSize(),
+          )
+        }
+        GroupedSection(title = stringResource(Res.string.export_data_logs_section)) {
+          GroupedRowGroup(
+            rows = listOf {
+              GroupedSwitchRow(
+                title = stringResource(Res.string.export_include_raw_data_logs_title),
+                subtitle = subtitle,
+                checked = state.includeRawDataLogs,
+                onCheckedChange = onToggleIncludeRawDataLogs,
+              )
+            }
+          )
+        }
+      }
     }
 
     item {

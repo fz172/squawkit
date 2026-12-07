@@ -31,6 +31,11 @@ import dev.fanfly.wingslog.core.template.readingFor
 import dev.fanfly.wingslog.core.template.specValue
 import dev.fanfly.wingslog.core.template.usesComponentTypes
 import dev.fanfly.wingslog.core.template.valueOf
+import dev.fanfly.wingslog.datalog.DataLog
+import dev.fanfly.wingslog.datalog.DataLogFormat
+import dev.fanfly.wingslog.datalog.DataLogSeries
+import dev.fanfly.wingslog.datalog.DataLogSeriesKind
+import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
@@ -55,6 +60,7 @@ import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.ExportLayout
 import dev.fanfly.wingslog.thing.Lexicon
 import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.Section
 import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.SquawkDismissReason
 import dev.fanfly.wingslog.thing.SquawkPriority
@@ -66,6 +72,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
 import com.squareup.wire.Instant as WireInstant
 
 /**
@@ -100,6 +107,7 @@ class LogbookExportArchiveBuilder(
     request: ExportRequest,
     bundles: List<ThingBundle>,
     attachmentManifests: Map<String, AttachmentExportManifest> = emptyMap(),
+    dataLogManifests: Map<String, DataLogExportManifest> = emptyMap(),
     generatedAt: LocalDateTime,
     timeZone: TimeZone,
   ): List<ZipEntryPayload> {
@@ -113,6 +121,8 @@ class LogbookExportArchiveBuilder(
             byAttachmentId = emptyMap(),
             notes = emptyList(),
           ),
+        dataLogs = dataLogManifests[bundle.thing.id]
+          ?: DataLogExportManifest(),
         generatedAt = generatedAt,
         timeZone = timeZone,
       )
@@ -174,6 +184,14 @@ class LogbookExportArchiveBuilder(
           bytes = payload.bytes,
         )
       }
+      export.dataLogs.byDataLogId.values
+        .distinctBy { it.relativePath }
+        .forEach { payload ->
+          entries += ZipEntryPayload(
+            path = "$thingFolder/${payload.relativePath}",
+            bytes = payload.bytes,
+          )
+        }
     }
 
     return entries
@@ -183,6 +201,7 @@ class LogbookExportArchiveBuilder(
     request: ExportRequest,
     rawBundle: ThingBundle,
     attachments: AttachmentExportManifest,
+    dataLogs: DataLogExportManifest = DataLogExportManifest(),
     generatedAt: LocalDateTime,
     timeZone: TimeZone,
   ): ThingExport {
@@ -194,11 +213,13 @@ class LogbookExportArchiveBuilder(
       return ThingExport(
         bundle = bundle,
         attachments = attachments,
+        dataLogs = dataLogs,
         sheetPrefix = "",
         tables = genericTables(
           bundle = bundle,
           request = request,
           attachments = attachments,
+          dataLogs = dataLogs,
           currentReadings = currentReadings,
           generatedAt = generatedAt,
           timeZone = timeZone,
@@ -211,6 +232,7 @@ class LogbookExportArchiveBuilder(
     return ThingExport(
       bundle = bundle,
       attachments = attachments,
+      dataLogs = dataLogs,
       sheetPrefix = "",
       tables = buildList {
         add(
@@ -349,6 +371,15 @@ class LogbookExportArchiveBuilder(
               csvPath = "12_Comments.csv",
               sheetName = "12 Comments",
               rows = commentRows(bundle, exportComments, timeZone),
+            )
+          )
+        }
+        if (bundle.hasDataLogsSection() && bundle.dataLogs.isNotEmpty()) {
+          add(
+            LogbookExportTable(
+              csvPath = "15_Data_Logs.csv",
+              sheetName = "15 Data Logs",
+              rows = dataLogRows(bundle, request, dataLogs, timeZone),
             )
           )
         }
@@ -1305,6 +1336,179 @@ class LogbookExportArchiveBuilder(
       }
     }
 
+  private fun ThingBundle.hasDataLogsSection(): Boolean =
+    templateRegistry.capabilitiesFor(thing.template)
+      .sections
+      .contains(Section.SECTION_DATA_LOGS)
+
+  private fun dataLogRows(
+    bundle: ThingBundle,
+    request: ExportRequest,
+    dataLogManifest: DataLogExportManifest,
+    timeZone: TimeZone,
+  ): List<List<String>> =
+    buildList {
+      add(
+        listOf(
+          "Start",
+          "Duration",
+          "Session",
+          "Route",
+          "Avionics",
+          "Sampling",
+          "Series Summary",
+          "File",
+        )
+      )
+      bundle.dataLogs.forEach { dataLog ->
+        add(
+          listOf(
+            dataLog.formatDataLogStart(timeZone),
+            if (dataLog.duration_seconds > 0) formatDuration(dataLog.duration_seconds) else "",
+            if (dataLog.airborne) "Flight" else "Ground run",
+            dataLog.formatRoute(),
+            dataLog.formatAvionics(),
+            dataLog.formatSampling(),
+            dataLog.formatSeriesSummary(),
+            dataLog.formatDataLogFileCell(request, dataLogManifest),
+          )
+        )
+      }
+    }
+
+  private fun DataLog.formatDataLogStart(timeZone: TimeZone): String {
+    val instant = start?.let {
+      kotlin.time.Instant.fromEpochSeconds(it.getEpochSecond(), it.getNano())
+    } ?: return ""
+    val local = instant.toLocalDateTime(timeZone)
+    val base = "${local.year.toString().padStart(4, '0')}-" +
+      "${local.month.number.toString().padStart(2, '0')}-" +
+      "${local.day.toString().padStart(2, '0')} " +
+      "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
+    return if (start_approximate) "$base (approx.)" else base
+  }
+
+  private fun DataLog.formatRoute(): String {
+    val startCode = start_location_ident.trim()
+    val endCode = end_location_ident.trim()
+    return when {
+      startCode.isNotEmpty() && endCode.isNotEmpty() -> "$startCode -> $endCode"
+      startCode.isNotEmpty() -> startCode
+      endCode.isNotEmpty() -> "-> $endCode"
+      else -> ""
+    }
+  }
+
+  private fun DataLog.formatAvionics(): String {
+    val formatLabel = format.label()
+    val src = source
+    val product = src?.product?.trim().orEmpty()
+    val version = src?.software_version?.trim().orEmpty()
+    val headerPart = buildString {
+      append(formatLabel)
+      if (product.isNotEmpty()) {
+        if (isNotEmpty()) append(" - ")
+        append(product)
+      }
+      if (version.isNotEmpty()) {
+        if (isNotEmpty()) append(' ')
+        append("($version)")
+      }
+    }
+    val hoursParts = listOfNotNull(
+      src?.airframe_hours?.trim()?.takeIf { it.isNotEmpty() }?.let { "AF $it" },
+      src?.engine_hours?.trim()?.takeIf { it.isNotEmpty() }?.let { "Eng $it" },
+    )
+    return if (hoursParts.isEmpty()) {
+      headerPart
+    } else {
+      listOfNotNull(
+        headerPart.takeIf { it.isNotEmpty() },
+        hoursParts.joinToString(" / "),
+      ).joinToString("\n")
+    }
+  }
+
+  private fun DataLogFormat.label(): String =
+    when (this) {
+      DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X -> "Garmin G3X"
+      DataLogFormat.DATA_LOG_FORMAT_GARMIN_G1000 -> "Garmin G1000"
+      DataLogFormat.DATA_LOG_FORMAT_DYNON_SKYVIEW -> "Dynon SkyView"
+      DataLogFormat.DATA_LOG_FORMAT_AVIDYNE -> "Avidyne"
+      DataLogFormat.DATA_LOG_FORMAT_UNKNOWN -> ""
+    }
+
+  private fun DataLog.formatSampling(): String {
+    val hasSamples = sample_count > 0
+    val hasRate = sample_rate_hz > 0f
+    return when {
+      hasSamples && hasRate -> "$sample_count @ ${formatSeriesNumber(sample_rate_hz.toDouble())} Hz"
+      hasSamples -> "$sample_count samples"
+      hasRate -> "${formatSeriesNumber(sample_rate_hz.toDouble())} Hz"
+      else -> ""
+    }
+  }
+
+  private fun DataLog.formatSeriesSummary(): String {
+    if (series.isEmpty()) return ""
+    val numeric = series.filter {
+      it.kind == DataLogSeriesKind.DATA_LOG_SERIES_KIND_NUMERIC && it.sample_count > 0
+    }
+    if (numeric.isEmpty()) {
+      return "${series.size} series"
+    }
+    val canonicalFirst = numeric.filter { it.canonical_id.isNotBlank() } +
+      numeric.filter { it.canonical_id.isBlank() }
+    val shown = canonicalFirst.take(MAX_SERIES_SUMMARY_ITEMS)
+    val parts = shown.map { s -> s.formatRangeSummary() }
+    val remaining = series.size - shown.size
+    return if (remaining > 0) {
+      "${parts.joinToString("; ")}; +$remaining more (${series.size} total)"
+    } else {
+      parts.joinToString("; ")
+    }
+  }
+
+  private fun DataLogSeries.formatRangeSummary(): String {
+    val label = short_name.trim().ifBlank { name.trim() }.ifBlank { "Series $column" }
+    val cleanUnit = unit.trim()
+    val unitSuffix = if (cleanUnit.isNotEmpty()) " $cleanUnit" else ""
+    return "$label: ${formatSeriesNumber(min)}..${formatSeriesNumber(max)}$unitSuffix"
+  }
+
+  private fun formatSeriesNumber(value: Double): String {
+    if (value.isNaN() || value.isInfinite()) return ""
+    val nearestInt = kotlin.math.round(value)
+    if (kotlin.math.abs(value - nearestInt) < 1e-4) {
+      return nearestInt.toLong().toString()
+    }
+    return (kotlin.math.round(value * 10.0) / 10.0).toString()
+  }
+
+  private fun DataLog.formatDataLogFileCell(
+    request: ExportRequest,
+    dataLogManifest: DataLogExportManifest,
+  ): String {
+    val namePart = file_name.trim().ifBlank { dataLogId.value }
+    val sizePart = if (raw_size_bytes > 0L) " (${formatExportFileSize(raw_size_bytes)})" else ""
+    val base = "$namePart$sizePart"
+    if (!request.includeRawDataLogs) return base
+    val payload = dataLogManifest.byDataLogId[dataLogId.value]
+    return if (payload != null) {
+      "$base -> ${payload.relativePath}"
+    } else {
+      "$base -> [raw file unavailable]"
+    }
+  }
+
+  private fun formatExportFileSize(bytes: Long): String =
+    when {
+      bytes < 1024L -> "$bytes B"
+      bytes < 1024L * 1024L -> "${formatSeriesNumber(bytes / 1024.0)} KB"
+      bytes < 1024L * 1024L * 1024L -> "${formatSeriesNumber(bytes / (1024.0 * 1024.0))} MB"
+      else -> "${formatSeriesNumber(bytes / (1024.0 * 1024.0 * 1024.0))} GB"
+    }
+
   private fun readme(
     thingExports: List<ThingExport>,
     formats: Set<ExportFormat>,
@@ -1428,7 +1632,13 @@ class LogbookExportArchiveBuilder(
       }
     }.joinToString("\n")
 
-    val includedFolderItems = orderedFormats.map { it.name } + "attachments"
+    val hasRawDataLogs = request.includeRawDataLogs ||
+      thingExports.any { it.dataLogs.byDataLogId.isNotEmpty() }
+    val includedFolderItems = buildList {
+      addAll(orderedFormats.map { it.name })
+      add("attachments")
+      if (hasRawDataLogs) add("data_logs")
+    }
     val notes = buildList {
       add("- Dates are YYYY-MM-DD in the export device's local time zone.")
       readmeMeterNote(thingExports)?.let(::add)
@@ -1447,11 +1657,17 @@ class LogbookExportArchiveBuilder(
         add("  They are not embedded in the XLSX workbook.")
       }
       add("  LINK-type attachments show the original URL.")
+      if (hasRawDataLogs) {
+        add(
+          "- Raw flight data telemetry files are bundled under each ${vocab.singular} folder's " +
+            "`data_logs/` directory when available."
+        )
+      }
       add("- This export is a snapshot. It does not update when logs change in SquawkIt.")
     }.joinToString("\n")
 
     val attachmentNotes = thingExports.mapNotNull { export ->
-      val itemNotes = export.attachments.notes
+      val itemNotes = (export.attachments.notes + export.dataLogs.notes)
         .takeIf { it.isNotEmpty() }
         ?.joinToString(separator = "\n") { "- $it" }
       itemNotes?.let { "${export.bundle.thing.folderName()}\n$it" }
@@ -1594,8 +1810,10 @@ class LogbookExportArchiveBuilder(
                   add(
                     PdfSummaryRow(
                       "Attachment Notes",
-                      export.attachments.notes.joinToString(separator = "\n")
-                        .ifBlank { "None" }),
+                      (export.attachments.notes + export.dataLogs.notes)
+                        .joinToString(separator = "\n")
+                        .ifBlank { "None" },
+                    ),
                   )
                 }
               )
@@ -1795,7 +2013,8 @@ class LogbookExportArchiveBuilder(
                   add(
                     PdfSummaryRow(
                       "Attachment Notes",
-                      export.attachments.notes.joinToString(separator = "\n")
+                      (export.attachments.notes + export.dataLogs.notes)
+                        .joinToString(separator = "\n")
                         .ifBlank { "None" },
                     )
                   )
@@ -1987,6 +2206,7 @@ class LogbookExportArchiveBuilder(
     bundle: ThingBundle,
     request: ExportRequest,
     attachments: AttachmentExportManifest,
+    dataLogs: DataLogExportManifest = DataLogExportManifest(),
     currentReadings: List<CurrentReading>,
     generatedAt: LocalDateTime,
     timeZone: TimeZone,
@@ -2063,6 +2283,15 @@ class LogbookExportArchiveBuilder(
             csvPath = "12_Comments.csv",
             sheetName = "12 Comments",
             rows = commentRows(bundle, exportComments, timeZone),
+          )
+        )
+      }
+      if (bundle.hasDataLogsSection() && bundle.dataLogs.isNotEmpty()) {
+        add(
+          LogbookExportTable(
+            csvPath = "15_Data_Logs.csv",
+            sheetName = "15 Data Logs",
+            rows = dataLogRows(bundle, request, dataLogs, timeZone),
           )
         )
       }
@@ -2879,7 +3108,7 @@ class LogbookExportArchiveBuilder(
     val headerIndex =
       indexOfFirst { row ->
         val first = row.firstOrNull()
-        first == "Date" || first == "Title" || first == "Name" || first == "Parent Type"
+        first == "Date" || first == "Title" || first == "Name" || first == "Parent Type" || first == "Start"
       }
     return if (headerIndex > 0) drop(headerIndex) else this
   }
@@ -2898,6 +3127,7 @@ class LogbookExportArchiveBuilder(
   private data class ThingExport(
     val bundle: ThingBundle,
     val attachments: AttachmentExportManifest,
+    val dataLogs: DataLogExportManifest = DataLogExportManifest(),
     val sheetPrefix: String,
     val tables: List<LogbookExportTable>,
   )
@@ -2906,6 +3136,7 @@ class LogbookExportArchiveBuilder(
     /** Separates a person's several credentials inside one cell. */
     const val CERT_SEPARATOR = "; "
     const val MAX_ADDRESSED_BY_SUMMARY_CHARS = 60
+    const val MAX_SERIES_SUMMARY_ITEMS = 8
     val AIRPLANE_METER_KEYS = setOf(
       MeterKeys.AIRFRAME_HOURS,
       MeterKeys.ENGINE_HOURS,
