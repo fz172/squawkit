@@ -1700,7 +1700,8 @@ class GenericExportLayoutTest {
       // Calendar-only task falls back to Bike's primary meter (odometer), not engine_hours.
       assertThat(bikeServicesCsv).contains(",2026-04-01,1200 mi,2027-04-01,")
       assertThat(bikeServicesCsv).contains("Every 12 months (anniversary)")
-      assertThat(bikeServicesCsv).contains("Curated - Common practice")
+      assertThat(bikeServicesCsv).contains("Common practice")
+      assertThat(bikeServicesCsv).doesNotContain("Curated")
       assertThat(bikeWorkbook).contains("1700 mi\n135.0 hrs")
       assertThat(bikePdf).contains("(1700 mi)")
       assertThat(bikePdf).contains("(135.0 hrs)")

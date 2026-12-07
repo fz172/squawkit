@@ -41,7 +41,6 @@ import dev.fanfly.wingslog.task.ComplianceType
 import dev.fanfly.wingslog.task.InspectionRule
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.TaskOrigin
-import dev.fanfly.wingslog.task.TaskOriginKind
 import dev.fanfly.wingslog.task.TaskSourceKind
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
@@ -1115,34 +1114,24 @@ class LogbookExportArchiveBuilder(
 
   private fun TaskOrigin?.exportSourceLabel(): String {
     val origin = this ?: return ""
-    val kindLabel = when (origin.kind) {
-      TaskOriginKind.TASK_ORIGIN_KIND_PRE_CURATED -> "Curated"
-      TaskOriginKind.TASK_ORIGIN_KIND_AI_THING -> "AI"
-      TaskOriginKind.TASK_ORIGIN_KIND_AI_DOCUMENT -> "AI (Document)"
-      TaskOriginKind.TASK_ORIGIN_KIND_AI_LOG_BACKFILL -> "AI (Log Backfill)"
-      TaskOriginKind.TASK_ORIGIN_KIND_USER -> "User"
-      TaskOriginKind.TASK_ORIGIN_KIND_UNSPECIFIED -> ""
-    }
+    val citationText = origin.citation.trim()
+    val pageText = origin.page_ref.trim()
     val sourceLabel = when (origin.source_kind) {
       TaskSourceKind.TASK_SOURCE_KIND_DOCUMENT ->
-        if (origin.kind == TaskOriginKind.TASK_ORIGIN_KIND_AI_DOCUMENT) "" else "Document"
+        if (citationText.isNotEmpty()) "" else "Document"
 
       TaskSourceKind.TASK_SOURCE_KIND_MANUFACTURER_SCHEDULE -> "Manufacturer schedule"
       TaskSourceKind.TASK_SOURCE_KIND_COMMON_PRACTICE -> "Common practice"
-      TaskSourceKind.TASK_SOURCE_KIND_LOGS ->
-        if (origin.kind == TaskOriginKind.TASK_ORIGIN_KIND_AI_LOG_BACKFILL) "" else "Logs"
-
+      TaskSourceKind.TASK_SOURCE_KIND_LOGS -> "Logs"
       TaskSourceKind.TASK_SOURCE_KIND_UNSPECIFIED -> ""
     }
-    val citationText = origin.citation.trim()
-    val pageText = origin.page_ref.trim()
     val citationPart = when {
       citationText.isNotEmpty() && pageText.isNotEmpty() -> "$citationText ($pageText)"
       citationText.isNotEmpty() -> citationText
       pageText.isNotEmpty() -> pageText
       else -> ""
     }
-    return listOf(kindLabel, sourceLabel, citationPart)
+    return listOf(sourceLabel, citationPart)
       .filter { it.isNotEmpty() }
       .joinToString(" - ")
   }
