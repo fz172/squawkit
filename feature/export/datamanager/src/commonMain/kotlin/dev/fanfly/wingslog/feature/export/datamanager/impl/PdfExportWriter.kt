@@ -61,6 +61,13 @@ private class PdfLayoutEngine(
   }
 
   private fun drawSummarySection(section: PdfSummarySection) {
+    val firstCardHeight = section.cards.firstOrNull()
+      ?.let { estimateCardHeight(it) + CARD_GAP }
+      ?: 0f
+    val titleHeight = sectionTitleHeight(section.title)
+    if (titleHeight + firstCardHeight <= PAGE_HEIGHT - PAGE_MARGIN * 2) {
+      ensureSpace(titleHeight + firstCardHeight)
+    }
     drawSectionTitle(section.title)
     section.cards.forEach { card ->
       val cardHeight = estimateCardHeight(card)

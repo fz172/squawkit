@@ -13,6 +13,10 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
 import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
+import dev.fanfly.wingslog.feature.sharing.datamanager.SharingManager
+import dev.fanfly.wingslog.feature.sharing.model.ShareMember
+import dev.fanfly.wingslog.feature.sharing.model.ShareRole
+import dev.fanfly.wingslog.feature.sharing.model.ThingShareState
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
@@ -36,6 +40,9 @@ import dev.fanfly.wingslog.thing.SquawkDismissReason
 import dev.fanfly.wingslog.thing.Thing
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -76,6 +83,9 @@ class LogbookExportAggregatorTest {
     squawks: List<Squawk> = emptyList(),
     comments: List<Comment> = emptyList(),
     dataLogs: List<DataLog> = emptyList(),
+    myRole: ShareRole? = ShareRole.OWNER,
+    shareStateFlow: Flow<ThingShareState> = flowOf(ThingShareState()),
+    shareRosterTimeoutMs: Long = 2_000L,
   ): LogbookExportAggregator {
     val fleetManager = mockk<FleetManager> {
       every { loadThing(ThingId(thingId)) } returns flowOf(
@@ -121,8 +131,18 @@ class LogbookExportAggregatorTest {
       commentManager = mockk<CommentManager> {
         every { observeAllComments(thing) } returns flowOf(comments)
       },
+      sharingManager = defaultSharingManager(myRole, shareStateFlow),
       timeZone = TimeZone.UTC,
+      shareRosterTimeoutMs = shareRosterTimeoutMs,
     )
+  }
+
+  private fun defaultSharingManager(
+    myRole: ShareRole? = ShareRole.OWNER,
+    shareStateFlow: Flow<ThingShareState> = flowOf(ThingShareState()),
+  ): SharingManager = mockk {
+    every { observeMyRole(thing) } returns flowOf(myRole)
+    every { observeShareState(thing) } returns shareStateFlow
   }
 
   @Test
@@ -415,6 +435,7 @@ class LogbookExportAggregatorTest {
       commentManager = mockk<CommentManager> {
         every { observeAllComments(thing) } returns flowOf(emptyList())
       },
+      sharingManager = defaultSharingManager(),
       timeZone = TimeZone.UTC,
     )
 
@@ -577,6 +598,7 @@ class LogbookExportAggregatorTest {
       commentManager = mockk<CommentManager> {
         every { observeAllComments(thing) } returns flowOf(emptyList())
       },
+      sharingManager = defaultSharingManager(),
       timeZone = TimeZone.UTC,
       currentUserUid = { "uid-owner" },
     )
@@ -745,5 +767,149 @@ class LogbookExportAggregatorTest {
       "dl-late", 3600,
       "dl-early", 2400,
     )
+  }
+
+  @Test
+  fun collect_sharedOwner_collectsHostScopedDataAndSortedCollaborators() = runTest {
+    val agg = aggregator(
+      myRole = ShareRole.OWNER,
+      shareStateFlow = flowOf(
+        ThingShareState(
+          members = listOf(
+            ShareMember(
+              uid = "uid-tech-z",
+              displayName = "Zack Tech",
+              role = ShareRole.TECHNICIAN,
+              isHost = false,
+            ),
+            ShareMember(
+              uid = "uid-co-b",
+              displayName = "Alex Partner",
+              role = ShareRole.OWNER,
+              isHost = false,
+            ),
+            ShareMember(
+              uid = "uid-blank",
+              displayName = "   ",
+              role = ShareRole.TECHNICIAN,
+              isHost = false,
+            ),
+            ShareMember(
+              uid = "uid-host",
+              displayName = "Jane Pilot",
+              role = ShareRole.OWNER,
+              isHost = true,
+            ),
+          )
+        )
+      ),
+    )
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.thing.id).isEqualTo(thingId)
+    assertThat(bundle.logs.map { it.id }).containsExactly("log-2020", "log-2025").inOrder()
+    assertThat(bundle.collaborators).containsExactly(
+      ExportCollaborator(displayName = "Jane Pilot", role = ShareRole.OWNER, isHost = true),
+      ExportCollaborator(displayName = "Alex Partner", role = ShareRole.OWNER, isHost = false),
+      ExportCollaborator(displayName = "Unnamed", role = ShareRole.TECHNICIAN, isHost = false),
+      ExportCollaborator(displayName = "Zack Tech", role = ShareRole.TECHNICIAN, isHost = false),
+    ).inOrder()
+  }
+
+  @Test
+  fun collect_unsharedSoleOwner_omitsCollaborators() = runTest {
+    val agg = aggregator(
+      myRole = ShareRole.OWNER,
+      shareStateFlow = flowOf(
+        ThingShareState(
+          members = listOf(
+            ShareMember(
+              uid = "uid-host",
+              displayName = "Solo Owner",
+              role = ShareRole.OWNER,
+              isHost = true,
+              isSelf = true,
+            )
+          )
+        )
+      ),
+    )
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.collaborators).isEmpty()
+  }
+
+  @Test
+  fun collect_offlineShareStateTimeout_gracefullyOmitsCollaborators() = runTest {
+    val agg = aggregator(
+      myRole = ShareRole.OWNER,
+      shareStateFlow = flow { awaitCancellation() },
+      shareRosterTimeoutMs = 50L,
+    )
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.thing.id).isEqualTo(thingId)
+    assertThat(bundle.collaborators).isEmpty()
+  }
+
+  @Test
+  fun collect_shareStateErrorOrAccessDenied_gracefullyOmitsCollaborators() = runTest {
+    val throwingAgg = aggregator(
+      myRole = ShareRole.OWNER,
+      shareStateFlow = flow { throw IllegalStateException("offline") },
+    )
+    val deniedAgg = aggregator(
+      myRole = ShareRole.OWNER,
+      shareStateFlow = flowOf(ThingShareState(accessDenied = true)),
+    )
+    val request = ExportRequest(
+      thingIds = listOf(thing),
+      dateRange = ExportDateRange.AllTime,
+      includeOpenSquawks = true,
+    )
+
+    assertThat(throwingAgg.collect(request, thing).collaborators).isEmpty()
+    assertThat(deniedAgg.collect(request, thing).collaborators).isEmpty()
+  }
+
+  @Test
+  fun collect_technicianRole_throwsIllegalState() = runTest {
+    val agg = aggregator(myRole = ShareRole.TECHNICIAN)
+    val error = runCatching {
+      agg.collect(
+        request = ExportRequest(
+          thingIds = listOf(thing),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        thingId = thing,
+      )
+    }.exceptionOrNull()
+
+    assertThat(error).isInstanceOf(IllegalStateException::class.java)
   }
 }

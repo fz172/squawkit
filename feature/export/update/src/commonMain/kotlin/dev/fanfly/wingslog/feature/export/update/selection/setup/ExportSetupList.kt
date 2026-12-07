@@ -50,13 +50,15 @@ internal fun ExportSetupList(
     verticalArrangement = Arrangement.spacedBy(Spacing.extraLarge),
   ) {
     item {
-      val allSelected = state.selectedThingIds.size == state.things.size
+      val exportableThings = state.things.filter { it.canExport }
+      val allSelected = exportableThings.isNotEmpty() &&
+        state.selectedThingIds.size == exportableThings.size
       Spacer(Modifier.height(Spacing.small))
       GroupedSection(
         // Neutral: the list spans every template on the account, so no one Thing's word
         // describes it — the same rule as the switcher's own chrome (§6).
         title = stringResource(CoreRes.string.your_stuff),
-        action = if (state.things.size > 1) {
+        action = if (exportableThings.size > 1) {
           {
             Text(
               text = stringResource(

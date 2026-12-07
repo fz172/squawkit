@@ -137,6 +137,8 @@ kotlin {
       implementation(project(":feature:attachment:model"))
       implementation(project(":feature:datalog:datamanager"))
       implementation(project(":feature:datalog:model"))
+      implementation(project(":feature:sharing:datamanager"))
+      implementation(project(":feature:sharing:model"))
       implementation(libs.kotlinx.datetime)
       implementation(libs.kotlinx.coroutines.core)
       implementation(libs.koin.core)

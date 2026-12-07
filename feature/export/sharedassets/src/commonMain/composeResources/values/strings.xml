@@ -15,6 +15,7 @@
   <string name="export_select_all">Select all</string>
   <string name="export_clear_all">Clear all</string>
   <string name="export_no_thing_title">Nothing to export</string>
+  <string name="export_shared_technician_ineligible">Only owners can export. Ask an owner if you need the full history.</string>
 
   <!-- Setup: date range -->
   <string name="export_date_range_section">Date range</string>

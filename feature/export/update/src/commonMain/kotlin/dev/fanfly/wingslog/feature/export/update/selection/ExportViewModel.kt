@@ -6,6 +6,7 @@ import dev.fanfly.wingslog.core.analytics.AnalyticsManager
 import dev.fanfly.wingslog.core.analytics.ExportCompleted
 import dev.fanfly.wingslog.core.analytics.log
 import dev.fanfly.wingslog.core.model.id.value
+import dev.fanfly.wingslog.core.model.sharing.ShareRole
 import dev.fanfly.wingslog.core.template.CurrentThingTemplate
 import dev.fanfly.wingslog.core.template.TemplateRegistry
 import dev.fanfly.wingslog.core.template.displayLabel
@@ -98,16 +99,16 @@ class ExportViewModel(
     viewModelScope.launch {
       fleetManager.observeFleetDashboard()
         .flatMapLatest { entries ->
-          // Export operates on the user's own logbook only; shared things are read-through
-          // pointers into another account's tree and aren't exported here.
-          val things = entries.filter { !it.shared }
-            .map { it.thing }
-          if (things.isEmpty()) {
+          // Own Things and owner/co-owner shared Things are exportable; technician-role shared
+          // Things stay visible as ineligible so technicians know who can export (#1480).
+          if (entries.isEmpty()) {
             flowOf(emptyList())
           } else {
             combine(
-              things.map { item ->
-                val thingId = ThingId(item.id)
+              entries.map { entry ->
+                val thing = entry.thing
+                val thingId = ThingId(thing.id)
+                val canExport = !entry.shared || entry.role == ShareRole.SHARE_ROLE_OWNER
                 combine(
                   logsManager.observeLogs(thingId),
                   taskDataManager.observeTasks(thingId),
@@ -119,11 +120,13 @@ class ExportViewModel(
                       tasks.sumOf { it.attachments.exportedBytes() } +
                       squawks.sumOf { it.attachments.exportedBytes() }
                   val rawDataLogSizeBytes = dataLogs.rawExportBytes()
-                  item.toSelectionRow(
+                  thing.toSelectionRow(
                     logCount = logs.size,
                     attachmentSizeBytes = attachmentSizeBytes,
                     dataLogCount = dataLogs.size,
                     rawDataLogSizeBytes = rawDataLogSizeBytes,
+                    isShared = entry.shared,
+                    canExport = canExport,
                   )
                 }
               }
@@ -134,13 +137,14 @@ class ExportViewModel(
           _state.update { current ->
             val currentConfig =
               current as? ExportUiState.Configuring ?: lastConfiguring
-            val rowIds = rows.map { it.thingId }
+            val exportableIds = rows.filter { it.canExport }
+              .map { it.thingId }
               .toSet()
             val selectedIds = if (!hasInitializedSelection) {
               hasInitializedSelection = true
-              rowIds
+              exportableIds
             } else {
-              currentConfig.selectedThingIds.intersect(rowIds)
+              currentConfig.selectedThingIds.intersect(exportableIds)
             }
             currentConfig.copy(
               things = rows,
@@ -196,6 +200,9 @@ class ExportViewModel(
   }
 
   fun onToggleThing(id: ThingId) = reduceConfiguring { current ->
+    if (current.things.none { it.thingId == id && it.canExport }) {
+      return@reduceConfiguring current
+    }
     val selected = if (id in current.selectedThingIds) {
       current.selectedThingIds - id
     } else {
@@ -207,7 +214,8 @@ class ExportViewModel(
 
   fun onSelectAll() = reduceConfiguring { current ->
     current.copy(
-      selectedThingIds = current.things.map { it.thingId }
+      selectedThingIds = current.things.filter { it.canExport }
+        .map { it.thingId }
         .toSet()
     )
       .recomputeEstimates()
@@ -263,11 +271,12 @@ class ExportViewModel(
    */
   fun onExport() {
     val configuring = _state.value as? ExportUiState.Configuring ?: return
-    if (configuring.selectedThingIds.isEmpty()) return
+    val exportableSelectedIds = configuring.exportableSelectedIds()
+    if (exportableSelectedIds.isEmpty()) return
     lastConfiguring = configuring
     exportJob?.cancel()
     exportJob = viewModelScope.launch {
-      val request = configuring.toRequest()
+      val request = configuring.toRequest(exportableSelectedIds)
       exportManager.exportLogs(request)
         .collect { progress ->
           // On the terminal success only: a cancelled or failed export produced no archive, and
@@ -356,8 +365,14 @@ class ExportViewModel(
     _state.value = next
   }
 
-  private fun ExportUiState.Configuring.toRequest() = ExportRequest(
-    thingIds = selectedThingIds.toList(),
+  private fun ExportUiState.Configuring.exportableSelectedIds(): List<ThingId> =
+    things.filter { it.canExport && it.thingId in selectedThingIds }
+      .map { it.thingId }
+
+  private fun ExportUiState.Configuring.toRequest(
+    thingIds: List<ThingId> = exportableSelectedIds(),
+  ) = ExportRequest(
+    thingIds = thingIds,
     dateRange = when (dateRange) {
       DateRangeOption.AllTime -> ExportDateRange.AllTime
       DateRangeOption.Last12Months -> ExportDateRange.LastNMonths(12)
@@ -396,7 +411,7 @@ class ExportViewModel(
   }
 
   private fun ExportUiState.Configuring.recomputeEstimates(): ExportUiState.Configuring {
-    val selectedRows = things.filter { it.thingId in selectedThingIds }
+    val selectedRows = things.filter { it.canExport && it.thingId in selectedThingIds }
     val logCount = selectedRows.sumOf { it.logCount }
     val attachmentBytes = selectedRows.sumOf { it.attachmentSizeBytes }
     val selectedDataLogCount = selectedRows.sumOf { it.dataLogCount }
@@ -424,6 +439,8 @@ class ExportViewModel(
     attachmentSizeBytes: Long,
     dataLogCount: Int,
     rawDataLogSizeBytes: Long,
+    isShared: Boolean,
+    canExport: Boolean,
   ): ThingSelectionRow {
     val template = templateRegistry.forThingWithFallback(this)
     return ThingSelectionRow(
@@ -435,6 +452,8 @@ class ExportViewModel(
       iconKey = template.icon,
       dataLogCount = dataLogCount,
       rawDataLogSizeBytes = rawDataLogSizeBytes,
+      isShared = isShared,
+      canExport = canExport,
     )
   }
 
