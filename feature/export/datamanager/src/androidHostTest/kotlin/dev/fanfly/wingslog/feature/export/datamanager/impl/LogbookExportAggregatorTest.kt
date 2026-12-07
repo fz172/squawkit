@@ -23,6 +23,7 @@ import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Squawk
+import dev.fanfly.wingslog.thing.SquawkDismissReason
 import dev.fanfly.wingslog.thing.Thing
 import io.mockk.every
 import io.mockk.mockk
@@ -63,6 +64,7 @@ class LogbookExportAggregatorTest {
     logs: List<MaintenanceLog> = listOf(log2020, log2025),
     manualReadings: List<ManualMeterReading> = emptyList(),
     components: List<Component> = emptyList(),
+    squawks: List<Squawk> = emptyList(),
   ): LogbookExportAggregator {
     val fleetManager = mockk<FleetManager> {
       every { loadThing(ThingId(thingId)) } returns flowOf(
@@ -93,7 +95,7 @@ class LogbookExportAggregatorTest {
       )
     }
     val squawkManager = mockk<SquawkManager> {
-      every { observeSquawks(thing) } returns flowOf(emptyList<Squawk>())
+      every { observeSquawks(thing) } returns flowOf(squawks)
     }
     return LogbookExportAggregator(
       fleetManager = fleetManager,
@@ -421,5 +423,114 @@ class LogbookExportAggregatorTest {
     // Last Complied comes from full log history (2020) so it stays consistent with Next Due & Status.
     assertThat(bundle.lastCompliedByTaskId[taskOverdue.id]?.id).isEqualTo(olderOverdueLog.id)
     assertThat(bundle.lastCompliedByTaskId[taskInRange.id]?.id).isEqualTo(inRangeLog.id)
+  }
+
+  @Test
+  fun collect_customRange_includesCrossWindowSquawksAndPopulatesAllLogsById() = runTest {
+    val preLog = MaintenanceLog(
+      id = "log-2024",
+      work_description = "Pre-window fix",
+      timestamp = WireInstant.parse("2024-08-10T00:00:00Z"),
+    )
+    val inLog = MaintenanceLog(
+      id = "log-2025",
+      work_description = "In-window brake fix",
+      timestamp = WireInstant.parse("2025-05-10T00:00:00Z"),
+    )
+    val postLog = MaintenanceLog(
+      id = "log-2026",
+      work_description = "Post-window cooler fix",
+      timestamp = WireInstant.parse("2026-02-15T00:00:00Z"),
+    )
+
+    val sqPreFixedIn = Squawk(
+      id = "sq-pre-fixed-in",
+      title = "Pre-window fixed in range",
+      created_at = WireInstant.parse("2024-11-12T00:00:00Z"),
+      addressed_by_log_id = inLog.id,
+    )
+    val sqPreDismissedIn = Squawk(
+      id = "sq-pre-dismissed-in",
+      title = "Pre-window dismissed in range",
+      created_at = WireInstant.parse("2024-10-05T00:00:00Z"),
+      dismiss_reason = SquawkDismissReason.SQUAWK_DISMISS_REASON_NOT_REPRODUCIBLE,
+      dismissed_at = WireInstant.parse("2025-06-18T00:00:00Z"),
+    )
+    val sqInFixedPost = Squawk(
+      id = "sq-in-fixed-post",
+      title = "In-window fixed after range",
+      created_at = WireInstant.parse("2025-09-20T00:00:00Z"),
+      addressed_by_log_id = postLog.id,
+    )
+    val sqInOpen = Squawk(
+      id = "sq-in-open",
+      title = "In-window open",
+      created_at = WireInstant.parse("2025-11-04T00:00:00Z"),
+    )
+    val sqPreOpen = Squawk(
+      id = "sq-pre-open",
+      title = "Pre-window open",
+      created_at = WireInstant.parse("2024-09-01T00:00:00Z"),
+    )
+    val sqPreFixedPre = Squawk(
+      id = "sq-pre-fixed-pre",
+      title = "Pre-window fixed pre-range",
+      created_at = WireInstant.parse("2024-07-01T00:00:00Z"),
+      addressed_by_log_id = preLog.id,
+    )
+    val sqPreDismissedPre = Squawk(
+      id = "sq-pre-dismissed-pre",
+      title = "Pre-window dismissed pre-range",
+      created_at = WireInstant.parse("2024-07-15T00:00:00Z"),
+      dismiss_reason = SquawkDismissReason.SQUAWK_DISMISS_REASON_OBSOLETE,
+      dismissed_at = WireInstant.parse("2024-09-01T00:00:00Z"),
+    )
+
+    val allLogs = listOf(preLog, inLog, postLog)
+    val allSquawks = listOf(
+      sqPreFixedIn,
+      sqPreDismissedIn,
+      sqInFixedPost,
+      sqInOpen,
+      sqPreOpen,
+      sqPreFixedPre,
+      sqPreDismissedPre,
+    )
+    val range2025 = ExportDateRange.Custom(
+      LocalDate(2025, 1, 1),
+      LocalDate(2025, 12, 31),
+    )
+
+    val withOpenBundle = aggregator(logs = allLogs, squawks = allSquawks).collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = range2025,
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(withOpenBundle.logs.map { it.id }).containsExactly(inLog.id)
+    assertThat(withOpenBundle.logsById.keys).containsExactly(preLog.id, inLog.id, postLog.id)
+    assertThat(withOpenBundle.squawks.map { it.id }).containsExactly(
+      sqPreDismissedIn.id,
+      sqPreFixedIn.id,
+      sqInFixedPost.id,
+      sqInOpen.id,
+    ).inOrder()
+
+    val closedOnlyBundle = aggregator(logs = allLogs, squawks = allSquawks).collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = range2025,
+        includeOpenSquawks = false,
+      ),
+      thingId = thing,
+    )
+    assertThat(closedOnlyBundle.squawks.map { it.id }).containsExactly(
+      sqPreDismissedIn.id,
+      sqPreFixedIn.id,
+      sqInFixedPost.id,
+    ).inOrder()
   }
 }

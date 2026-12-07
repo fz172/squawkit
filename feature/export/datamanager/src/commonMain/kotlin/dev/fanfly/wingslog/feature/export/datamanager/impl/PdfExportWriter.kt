@@ -656,6 +656,7 @@ internal fun pdfColumnWeight(header: String): Float =
     "Description" -> 4.0f
     "Task Details", "Compliance Details" -> 2.4f
     "Attachments" -> 2.45f
+    "Addressed By" -> 2.1f
     "Title", "Schedule", "Notes" -> 1.8f
     "Source" -> 1.7f
     "Inspections" -> 1.55f
@@ -664,10 +665,10 @@ internal fun pdfColumnWeight(header: String): Float =
     "Technician", "Mechanic", "Person", "One-Time" -> 1.25f
     "Reference #", "Reference Numbers" -> 1.15f
     "Component", "Component Serial", "Type",
-    "Action Date", "Last Complied - Date", "Next Due - Date" -> 1.1f
+    "Action Date", "Last Complied - Date", "Next Due - Date", "Created", "Priority" -> 1.1f
 
-    "Last Complied - Meter", "Next Due - Meter", "Authority", "Created" -> 1.0f
-    "Date", "Priority", "Cert #" -> 0.9f
+    "Last Complied - Meter", "Next Due - Meter", "Authority" -> 1.0f
+    "Date", "Cert #" -> 0.9f
     "Airframe Time", "Engine Time", "Prop Time" -> 0.82f
     "Cert Type" -> 0.75f
     else -> when {

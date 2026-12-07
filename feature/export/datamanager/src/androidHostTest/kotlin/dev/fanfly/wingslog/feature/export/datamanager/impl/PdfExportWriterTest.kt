@@ -190,7 +190,7 @@ class PdfExportWriterTest {
       "Details",
       "Attachments",
     ).inOrder()
-    // 7 columns: includes Attachments, no stale Comp. or Serial columns.
+    // 8 columns: includes Addressed By and Attachments, no stale Comp. or Serial columns.
     assertThat(headers["11 Squawks"]).containsExactly(
       "Created",
       "Title",
@@ -198,6 +198,7 @@ class PdfExportWriterTest {
       "Priority",
       "Status",
       "Action Date",
+      "Addressed By",
       "Attachments",
     ).inOrder()
   }
@@ -245,6 +246,7 @@ class PdfExportWriterTest {
       "Priority",
       "Status",
       "Action Date",
+      "Addressed By",
       "Attachments",
     ).inOrder()
 
@@ -277,7 +279,7 @@ class PdfExportWriterTest {
       "Notes",
       "Attachments",
     ).inOrder()
-    assertThat(boatHeaders["11 Issues"]).hasSize(7)
+    assertThat(boatHeaders["11 Issues"]).hasSize(8)
 
     val bikeHeaders = extractAllSectionHeaders(
       buildPdfText(
@@ -307,7 +309,7 @@ class PdfExportWriterTest {
       "Notes",
       "Attachments",
     ).inOrder()
-    assertThat(bikeHeaders["11 Issues"]).hasSize(7)
+    assertThat(bikeHeaders["11 Issues"]).hasSize(8)
 
     val homeHeaders = extractAllSectionHeaders(
       buildPdfText(

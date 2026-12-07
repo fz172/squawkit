@@ -306,16 +306,20 @@ class LogbookExportArchiveBuilderTest {
     // No Component or Component Serial (#748): a squawk has never carried one — the form defaults
     // to COMPONENT_UNKNOWN and offers no way to change it — so both columns were noise on every
     // export, an aeroplane's included.
-    assertThat(squawkCsv).contains("Created,Title,Description,Priority,Status,Action Date,Attachments")
+    assertThat(squawkCsv).contains(
+      "Created,Title,Description,Priority,Status,Action Date,Addressed By,Attachments"
+    )
     assertThat(squawkCsv).doesNotContain("Component")
     assertThat(squawkCsv).doesNotContain("Dismiss Reason")
     assertThat(squawkCsv).doesNotContain("Addressed By - Date")
     assertThat(squawkCsv).contains("Oil seep")
     assertThat(squawkCsv).contains("Addressed")
+    assertThat(squawkCsv).contains("2024-05-14 - Resolved squawk")
     assertThat(squawkCsv).contains("Legacy note")
     assertThat(squawkCsv).contains("Dismissed - Obsolete")
     assertThat(workbookText).contains("11 Squawks")
     assertThat(workbookText).contains("Action Date")
+    assertThat(workbookText).contains("Addressed By")
     assertThat(workbookText).contains("Dismissed - Obsolete")
     assertThat(workbookText).doesNotContain("Dismiss Reason")
   }
@@ -1703,7 +1707,7 @@ class LogbookExportArchiveBuilderTest {
       assertThat(tasksCsv).contains("FAA AD (p. 5) -> https://drs.faa.gov/ad-2024")
 
       assertThat(squawksCsv.lineSequence().first()).isEqualTo(
-        "Created,Title,Description,Priority,Status,Action Date,Attachments"
+        "Created,Title,Description,Priority,Status,Action Date,Addressed By,Attachments"
       )
       assertThat(squawksCsv).contains("strut.jpg -> attachments/pho2_strut.jpg")
       assertThat(squawksCsv).doesNotContain("(p. 0)")
@@ -1880,6 +1884,106 @@ class LogbookExportArchiveBuilderTest {
     // Newer real log supersedes the older 2025-01-01 force-complied entry.
     assertThat(tasksCsv).contains("2026-02-10,900.0 hrs")
     assertThat(tasksCsv).doesNotContain("2025-01-01 (force complied)")
+  }
+
+  @Test
+  fun buildEntries_squawkResolvesCrossWindowActionDateAndAddressedByLogReference() = runTest {
+    val inWindowLog = MaintenanceLog(
+      id = "log-in",
+      component_type = ComponentType.COMPONENT_AIRFRAME,
+      timestamp = WireInstant.parse("2025-05-10T00:00:00Z"),
+      work_description = "Replaced brake pads",
+    )
+    val postWindowLog = MaintenanceLog(
+      id = "log-post",
+      component_type = ComponentType.COMPONENT_ENGINE,
+      timestamp = WireInstant.parse("2026-02-15T00:00:00Z"),
+      work_description = "Replaced oil cooler\n  assembly and pressure-tested entire oil system thoroughly",
+    )
+    val sqPreFixedIn = Squawk(
+      id = "sq-pre-fixed",
+      title = "Right brake spongy",
+      created_at = WireInstant.parse("2024-11-12T00:00:00Z"),
+      addressed_by_log_id = inWindowLog.id,
+    )
+    val sqInFixedPost = Squawk(
+      id = "sq-in-fixed-post",
+      title = "Oil cooler seepage",
+      created_at = WireInstant.parse("2025-09-20T00:00:00Z"),
+      addressed_by_log_id = postWindowLog.id,
+    )
+    val sqDeletedLog = Squawk(
+      id = "sq-deleted-log",
+      title = "Missing log ref",
+      created_at = WireInstant.parse("2025-08-01T00:00:00Z"),
+      addressed_by_log_id = "log-missing",
+    )
+    val sqDismissed = Squawk(
+      id = "sq-dismissed",
+      title = "Intercom static",
+      created_at = WireInstant.parse("2024-10-05T00:00:00Z"),
+      dismiss_reason = SquawkDismissReason.SQUAWK_DISMISS_REASON_NOT_REPRODUCIBLE,
+      dismissed_at = WireInstant.parse("2025-06-18T00:00:00Z"),
+    )
+    val sqOpen = Squawk(
+      id = "sq-open",
+      title = "Cabin door seal",
+      created_at = WireInstant.parse("2025-11-04T00:00:00Z"),
+    )
+
+    val baseBundle = thingBundle(
+      logs = listOf(inWindowLog),
+      squawks = listOf(sqPreFixedIn, sqInFixedPost, sqDeletedLog, sqDismissed, sqOpen),
+    )
+    val bundle = baseBundle.copy(
+      logsById = mapOf(
+        inWindowLog.id to inWindowLog,
+        postWindowLog.id to postWindowLog,
+      ),
+    )
+
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0.260520.2 (366)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.Custom(LocalDate(2025, 1, 1), LocalDate(2025, 12, 31)),
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val squawksCsv =
+      requireNotNull(entries["$thingFolder/csv/11_Squawks.csv"]?.bytes?.decodeToString())
+    val workbookText = readZipEntries(
+      requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val pdfText =
+      requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+    assertThat(squawksCsv).contains(
+      "2024-11-12,Right brake spongy,,Unknown,Addressed,2025-05-10,2025-05-10 - Replaced brake pads,"
+    )
+    assertThat(squawksCsv).contains(
+      "2025-09-20,Oil cooler seepage,,Unknown,Addressed,2026-02-15,2026-02-15 - Replaced oil cooler assembly and pressure-tested entire o...,"
+    )
+    assertThat(squawksCsv).contains(
+      "2025-08-01,Missing log ref,,Unknown,Addressed,,[deleted],"
+    )
+    assertThat(squawksCsv).contains(
+      "2024-10-05,Intercom static,,Unknown,Dismissed - Not Reproducible,2025-06-18,,"
+    )
+    assertThat(squawksCsv).contains(
+      "2025-11-04,Cabin door seal,,Unknown,Open,,,"
+    )
+
+    assertThat(workbookText).contains("2026-02-15 - Replaced oil cooler assembly and pressure-tested entire o...")
+    assertThat(pdfText).contains("(2026-02-15)")
+    assertThat(pdfText).contains("Addressed By")
   }
 
   private fun thingBundle(

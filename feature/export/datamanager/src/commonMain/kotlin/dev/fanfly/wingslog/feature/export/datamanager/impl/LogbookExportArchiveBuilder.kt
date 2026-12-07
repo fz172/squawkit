@@ -1158,6 +1158,7 @@ class LogbookExportArchiveBuilder(
           "Priority",
           "Status",
           "Action Date",
+          "Addressed By",
           "Attachments",
         )
       )
@@ -1170,6 +1171,7 @@ class LogbookExportArchiveBuilder(
             squawk.priority.label(lexicon),
             squawk.statusLabel(),
             squawk.actionDate(bundle, timeZone),
+            squawk.addressedByCell(bundle, timeZone),
             squawk.attachments.attachmentCell(attachments, bundle),
           )
         )
@@ -2460,14 +2462,16 @@ class LogbookExportArchiveBuilder(
       else -> "Open"
     }
 
+  private fun ThingBundle.resolveLog(logId: String): MaintenanceLog? =
+    logsById[logId] ?: logs.firstOrNull { it.id == logId }
+
   private fun Squawk.actionDate(
     bundle: ThingBundle,
     timeZone: TimeZone
   ): String =
     when {
-      addressed_by_log_id.isNotBlank() -> bundle.logs.firstOrNull { it.id == addressed_by_log_id }?.timestamp.date(
-        timeZone
-      )
+      addressed_by_log_id.isNotBlank() ->
+        bundle.resolveLog(addressed_by_log_id)?.timestamp.date(timeZone)
 
       dismiss_reason != SquawkDismissReason.SQUAWK_DISMISS_REASON_UNKNOWN -> dismissed_at.date(
         timeZone
@@ -2475,6 +2479,24 @@ class LogbookExportArchiveBuilder(
 
       else -> ""
     }
+
+  private fun Squawk.addressedByCell(
+    bundle: ThingBundle,
+    timeZone: TimeZone,
+  ): String {
+    if (addressed_by_log_id.isBlank()) return ""
+    val log = bundle.resolveLog(addressed_by_log_id) ?: return "[deleted]"
+    val dateText = log.timestamp.date(timeZone)
+    val collapsed = log.work_description.trim().replace(Regex("\\s+"), " ")
+    val summary = if (collapsed.length > MAX_ADDRESSED_BY_SUMMARY_CHARS) {
+      collapsed.take(MAX_ADDRESSED_BY_SUMMARY_CHARS - 3).trimEnd() + "..."
+    } else {
+      collapsed
+    }
+    return listOf(dateText, summary)
+      .filter { it.isNotEmpty() }
+      .joinToString(" - ")
+  }
 
   /**
    * Every certification this build knows, so an exported row names a credential rather than the key
@@ -2741,6 +2763,7 @@ class LogbookExportArchiveBuilder(
   private companion object {
     /** Separates a person's several credentials inside one cell. */
     const val CERT_SEPARATOR = "; "
+    const val MAX_ADDRESSED_BY_SUMMARY_CHARS = 60
     val AIRPLANE_METER_KEYS = setOf(
       MeterKeys.AIRFRAME_HOURS,
       MeterKeys.ENGINE_HOURS,
