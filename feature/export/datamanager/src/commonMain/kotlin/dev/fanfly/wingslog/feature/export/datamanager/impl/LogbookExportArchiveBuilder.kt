@@ -23,7 +23,6 @@ import dev.fanfly.wingslog.core.template.displayLabel
 import dev.fanfly.wingslog.core.template.displaySubtitle
 import dev.fanfly.wingslog.core.template.forKey
 import dev.fanfly.wingslog.core.template.formatMeterNumber
-import dev.fanfly.wingslog.core.template.joinAsPhrase
 import dev.fanfly.wingslog.core.template.knownCertifications
 import dev.fanfly.wingslog.core.template.meter
 import dev.fanfly.wingslog.core.template.meterUnit
@@ -114,12 +113,12 @@ class LogbookExportArchiveBuilder(
     entries += textEntry(
       "README.txt",
       readme(
-        bundles,
-        request,
-        attachmentManifests,
-        generatedAt,
-        timeZone
-      )
+        thingExports = thingExports,
+        formats = formats,
+        request = request,
+        generatedAt = generatedAt,
+        timeZone = timeZone,
+      ),
     )
     thingExports.forEach { export ->
       val thingFolder = export.bundle.thing.folderName()
@@ -1056,43 +1055,260 @@ class LogbookExportArchiveBuilder(
     }
 
   private fun readme(
-    bundles: List<ThingBundle>,
+    thingExports: List<ThingExport>,
+    formats: Set<ExportFormat>,
     request: ExportRequest,
-    attachmentManifests: Map<String, AttachmentExportManifest>,
     generatedAt: LocalDateTime,
     timeZone: TimeZone,
   ): String {
-    val attachmentNotes = bundles.mapNotNull { bundle ->
-      val notes = attachmentManifests[bundle.thing.id]?.notes.orEmpty()
+    val vocab = resolveReadmeVocabulary(thingExports)
+    val allLogbook = thingExports.isNotEmpty() && thingExports.all { it.bundle.usesLogbookLayout() }
+    val title = if (allLogbook) "SquawkIt Logbook Export" else "SquawkIt Maintenance Export"
+    val scope = readmeScope(thingExports, vocab)
+    val orderedFormats = listOf(ExportFormat.CSV, ExportFormat.XLSX, ExportFormat.PDF)
+      .filter { it in formats }
+    val formatsLabel = orderedFormats.joinToString(", ") { it.name }
+    val archiveLayout = buildList {
+      add("- This ZIP contains one folder per ${vocab.singular}:")
+      thingExports.forEach { export ->
+        val thing = export.bundle.thing
+        val resolved = thing.templateOf()
+        val category = resolved.display_name.ifBlank { resolved.id }
+        val suffix = if (category.isNotBlank()) " ($category)" else ""
+        add("  - ${thing.folderName()}/$suffix")
+      }
+      add("- Inside each ${vocab.singular} folder:")
+      if (ExportFormat.CSV in formats) {
+        add("  - `csv/` contains the per-table CSV files.")
+      }
+      if (ExportFormat.PDF in formats) {
+        add("  - `*.pdf` is the ${vocab.singular} PDF reference export.")
+      }
+      add("  - `attachments/` contains bundled binary attachments when available.")
+      if (ExportFormat.XLSX in formats) {
+        add("  - `SquawkIt_Logs_*.xlsx` contains that ${vocab.singular}'s workbook export.")
+      }
+    }.joinToString("\n")
+
+    val formatSections = buildList {
+      if (ExportFormat.XLSX in formats) {
+        add(
+          listOf(
+            "How to import into Google Sheets",
+            "1. Extract this ZIP and open the ${vocab.singular} folder you want to import.",
+            "2. Open https://sheets.google.com and create a new blank spreadsheet.",
+            "3. File -> Import -> Upload -> choose that folder's SquawkIt_Logs_*.xlsx workbook.",
+            "4. Select \"Replace spreadsheet\" and click \"Import data\".",
+            "   The workbook already contains one tab for each exported table for that ${vocab.singular}.",
+          ).joinToString("\n")
+        )
+      }
+      if (ExportFormat.PDF in formats) {
+        val pdfSummaryLead = if (ExportFormat.CSV in formats || ExportFormat.XLSX in formats) {
+          val sources = listOfNotNull(
+            "CSV".takeIf { ExportFormat.CSV in formats },
+            "XLSX".takeIf { ExportFormat.XLSX in formats },
+          ).joinToString("/")
+          "PDFs mirror the same export data as the $sources tables, but format ${vocab.singular} metadata,\n" +
+            "  component metadata, and ${vocab.peopleSingular} details as summary cards for easier review."
+        } else {
+          "PDFs present ${vocab.singular} metadata, component metadata, and ${vocab.peopleSingular} details\n" +
+            "  as summary cards along with full record tables for easier review."
+        }
+        add(
+          listOf(
+            "PDF reference",
+            "- A per-${vocab.singular} PDF summary is included directly inside each ${vocab.singular} folder.",
+            "- $pdfSummaryLead",
+          ).joinToString("\n")
+        )
+      }
+      if (ExportFormat.CSV in formats) {
+        val csvHeading = if (ExportFormat.XLSX in formats) {
+          "CSV fallback"
+        } else {
+          "How to import CSV files into Google Sheets"
+        }
+        val firstCsvNames = thingExports
+          .mapNotNull { it.tables.firstOrNull()?.csvPath }
+          .distinct()
+        val step2 = if (firstCsvNames.size == 1) {
+          "2. Open the ${vocab.singular} folder you want to import, then choose `csv/${firstCsvNames.first()}`."
+        } else {
+          "2. Open the ${vocab.singular} folder you want to import, then choose its `csv/00_*_Info.csv` file (listed under Exported tables below)."
+        }
+        add(
+          listOf(
+            csvHeading,
+            "1. Open https://sheets.google.com and create a new blank spreadsheet.",
+            step2,
+            "3. Select \"Insert new sheet(s)\" and click \"Import data\".",
+            "   This adds the CSV as a new tab instead of replacing the current sheet.",
+            "4. Repeat for each CSV in that ${vocab.singular} folder's `csv/` directory in the order they are numbered",
+            "   (00, 01, 02, ...).",
+            "   The numeric prefixes keep the tabs in order.",
+            "5. After the last CSV, delete the default \"Sheet1\" tab.",
+          ).joinToString("\n")
+        )
+      }
+    }.joinToString("\n\n")
+
+    val hasTables = ExportFormat.CSV in formats || ExportFormat.XLSX in formats
+    val inventoryHeading = if (hasTables) "Exported tables" else "Exported files"
+    val tableInventory = buildList {
+      add(inventoryHeading)
+      thingExports.forEach { export ->
+        val folder = export.bundle.thing.folderName()
+        add("- $folder/")
+        if (hasTables) {
+          val tabs = export.tables.joinToString(" -> ") { it.sheetName.displayTabName() }
+          add("  Tabs: $tabs")
+        }
+        if (ExportFormat.CSV in formats) {
+          val csvFiles = export.tables.joinToString(", ") { "csv/${it.csvPath}" }
+          add("  CSV:  $csvFiles")
+        }
+        if (ExportFormat.XLSX in formats) {
+          add("  XLSX: ${workbookFileName(export.bundle, generatedAt.date)}")
+        }
+        if (ExportFormat.PDF in formats) {
+          add("  PDF:  $folder.pdf")
+        }
+      }
+    }.joinToString("\n")
+
+    val includedFolderItems = orderedFormats.map { it.name } + "attachments"
+    val notes = buildList {
+      add("- Dates are YYYY-MM-DD in the export device's local time zone.")
+      readmeMeterNote(thingExports)?.let(::add)
+      if (hasTables) {
+        add("- Multi-value cells hold one entry per line within a single quoted cell.")
+      }
+      add(
+        "- Each ${vocab.singular} folder is self-contained. " +
+          "${includedFolderItems.joinAsNaturalList()} stay together."
+      )
+      add(
+        "- Attachment binaries are bundled under each ${vocab.singular} folder's " +
+          "`attachments/` directory when available."
+      )
+      if (ExportFormat.XLSX in formats) {
+        add("  They are not embedded in the XLSX workbook.")
+      }
+      add("  LINK-type attachments show the original URL.")
+      add("- This export is a snapshot. It does not update when logs change in SquawkIt.")
+    }.joinToString("\n")
+
+    val attachmentNotes = thingExports.mapNotNull { export ->
+      val itemNotes = export.attachments.notes
         .takeIf { it.isNotEmpty() }
         ?.joinToString(separator = "\n") { "- $it" }
-      notes?.let { "${bundle.thing.folderName()}\n$it" }
+      itemNotes?.let { "${export.bundle.thing.folderName()}\n$it" }
     }
       .takeIf { it.isNotEmpty() }
       ?.joinToString(separator = "\n\n")
       ?.let { "\nAttachment notes\n$it" }
       .orEmpty()
-    val scope = if (bundles.size == 1) {
-      bundles.first().thing.run {
-        listOf(
-          specValue(SpecKeys.MAKE),
-          specValue(SpecKeys.MODEL),
-          specValue(SpecKeys.TAIL_NUMBER),
-        ).joinAsPhrase()
-      }
-    } else {
-      "${bundles.size} aircraft"
-    }
+
     return ReadmeTemplateRenderer(readmeTemplate).render(
       mapOf(
+        "title" to title,
         "generated_at" to generatedAt.exportTimestamp(timeZone),
         "scope" to scope,
         "period" to request.dateRange.label(),
+        "formats" to formatsLabel,
         "app_version" to appVersion,
+        "archive_layout" to archiveLayout,
+        "format_sections" to formatSections,
+        "table_inventory" to tableInventory,
+        "notes" to notes,
         "attachment_notes" to attachmentNotes,
       )
     )
   }
+
+  private fun resolveReadmeVocabulary(thingExports: List<ThingExport>): ReadmeVocabulary {
+    if (thingExports.isEmpty()) {
+      return ReadmeVocabulary(singular = "item", plural = "items", peopleSingular = "person")
+    }
+    val lexicons = thingExports.map { it.bundle.lexicon() }
+    val thingWords = lexicons.map { lexicon ->
+      val singular = (lexicon.thing?.singular?.takeIf { it.isNotBlank() }
+        ?: GenericLexicon.LEXICON.thing!!.singular).lowercase()
+      val plural = (lexicon.thing?.plural?.takeIf { it.isNotBlank() } ?: "${singular}s").lowercase()
+      ReadmeThingNoun(singular = singular, plural = plural)
+    }
+    val distinctThingSingulars = thingWords.map { it.singular }.distinct()
+    val singular = if (distinctThingSingulars.size == 1) distinctThingSingulars.first() else "item"
+    val plural = if (distinctThingSingulars.size == 1) thingWords.first().plural else "items"
+
+    val distinctPeople = lexicons.map { lexicon ->
+      (lexicon.technician?.singular?.takeIf { it.isNotBlank() }
+        ?: GenericLexicon.LEXICON.technician!!.singular).lowercase()
+    }.distinct()
+    val peopleSingular = if (distinctPeople.size == 1) distinctPeople.first() else "person"
+
+    return ReadmeVocabulary(
+      singular = singular,
+      plural = plural,
+      peopleSingular = peopleSingular,
+    )
+  }
+
+  private fun readmeScope(
+    thingExports: List<ThingExport>,
+    vocab: ReadmeVocabulary,
+  ): String {
+    if (thingExports.isEmpty()) return "0 items"
+    if (thingExports.size > 1) return "${thingExports.size} ${vocab.plural}"
+    val thing = thingExports.first().bundle.thing
+    val template = thing.templateOf()
+    val label = thing.displayLabel(template)
+    val subtitle = thing.displaySubtitle(template)
+    return when {
+      label.isNotBlank() && subtitle.isNotBlank() -> "$label ($subtitle)"
+      label.isNotBlank() -> label
+      else -> thing.id.ifBlank { "1 ${vocab.singular}" }
+    }
+  }
+
+  private fun readmeMeterNote(thingExports: List<ThingExport>): String? {
+    val hasLogbookHours = thingExports.any { it.bundle.usesLogbookLayout() }
+    val genericMeters = thingExports
+      .filterNot { it.bundle.usesLogbookLayout() }
+      .flatMap { export ->
+        export.bundle.thing.template?.meters.orEmpty().map { meter ->
+          val label = meter.label.ifBlank { meter.key }
+          val unit = meter.unit_label.ifBlank { "units" }.lowercase()
+          "$label in $unit"
+        }
+      }
+      .distinct()
+    return when {
+      hasLogbookHours && genericMeters.isEmpty() ->
+        "- Hour meters are decimal hours (1247.3, not 1247:18)."
+
+      !hasLogbookHours && genericMeters.isNotEmpty() ->
+        "- Meter readings include their template units (${genericMeters.joinToString(", ")})."
+
+      hasLogbookHours && genericMeters.isNotEmpty() ->
+        "- Meter readings follow each template's units " +
+          "(decimal hours for aircraft logbooks; ${genericMeters.joinToString(", ")})."
+
+      else -> null
+    }
+  }
+
+  private fun String.displayTabName(): String =
+    replace(Regex("^[0-9]+[a-z]?\\s+"), "")
+
+  private fun List<String>.joinAsNaturalList(): String =
+    when (size) {
+      0 -> ""
+      1 -> first()
+      2 -> "${this[0]} and ${this[1]}"
+      else -> "${dropLast(1).joinToString(", ")}, and ${last()}"
+    }
 
   private fun buildPdfDocument(
     export: ThingExport,
@@ -2326,6 +2542,17 @@ class LogbookExportArchiveBuilder(
       indexOfFirst { row -> row.firstOrNull() == "Date" || row.firstOrNull() == "Title" || row.firstOrNull() == "Name" }
     return if (headerIndex > 0) drop(headerIndex) else this
   }
+
+  private data class ReadmeThingNoun(
+    val singular: String,
+    val plural: String,
+  )
+
+  private data class ReadmeVocabulary(
+    val singular: String,
+    val plural: String,
+    val peopleSingular: String,
+  )
 
   private data class ThingExport(
     val bundle: ThingBundle,

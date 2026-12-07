@@ -7,6 +7,7 @@ import dev.fanfly.wingslog.core.template.canonical.AirplaneTemplate
 import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
+import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.id.ThingId
@@ -68,6 +69,7 @@ class GenericExportLayoutTest {
     dueByTaskId: Map<String, DueMetadata> = emptyMap(),
     lastCompliedByTaskId: Map<String, MaintenanceLog> = emptyMap(),
     techniciansById: Map<String, Technician> = emptyMap(),
+    formats: Set<ExportFormat> = ExportFormat.ALL,
   ): Map<String, String> =
     rawEntries(
       thing = thing,
@@ -79,6 +81,7 @@ class GenericExportLayoutTest {
       dueByTaskId = dueByTaskId,
       lastCompliedByTaskId = lastCompliedByTaskId,
       techniciansById = techniciansById,
+      formats = formats,
     )
       .mapValues { (_, bytes) -> bytes.decodeToString() }
 
@@ -92,6 +95,7 @@ class GenericExportLayoutTest {
     dueByTaskId: Map<String, DueMetadata> = emptyMap(),
     lastCompliedByTaskId: Map<String, MaintenanceLog> = emptyMap(),
     techniciansById: Map<String, Technician> = emptyMap(),
+    formats: Set<ExportFormat> = ExportFormat.ALL,
   ): Map<String, ByteArray> {
     val bundle = ThingBundle(
       thing = ThingInflater.inflate(thing, template),
@@ -113,6 +117,7 @@ class GenericExportLayoutTest {
         thingIds = listOf(ThingId(bundle.thing.id)),
         dateRange = ExportDateRange.AllTime,
         includeOpenSquawks = true,
+        formats = formats,
       ),
       bundles = listOf(bundle),
       attachmentManifests = emptyMap(),
@@ -1350,5 +1355,150 @@ class GenericExportLayoutTest {
       assertThat(customPdfText).contains("(Custom)")
       assertThat(customPdfText).contains("(custom v${CanonicalTemplates.CUSTOM.version})")
     }
+
+  @Test
+  fun readmeAdaptsScopeFolderNamesTabsMetersAndSelectedFormatsAcrossAllCategories() = runTest {
+    val homeReadme = entries(home(), CanonicalTemplates.HOME).getValue("README.txt")
+    assertThat(homeReadme).startsWith("SquawkIt Maintenance Export")
+    assertThat(homeReadme).contains("Scope:     Lake house")
+    assertThat(homeReadme).contains("Inside each home folder:")
+    assertThat(homeReadme).contains("csv/00_Home_Info.csv")
+    assertThat(homeReadme).contains("Tabs: Home Info -> Work Logs -> Maintenance Tasks -> Attention Items -> People")
+    assertThat(homeReadme.lowercase()).doesNotContain("aircraft")
+    assertThat(homeReadme).doesNotContain("00_Aircraft_Info.csv")
+    assertThat(homeReadme).doesNotContain("decimal hours")
+
+    val customThing = Thing(
+      id = "custom-readme",
+      spec = listOf(Spec(key = "name", value_ = "Espresso Machine")),
+    )
+    val customReadme = entries(customThing, CanonicalTemplates.CUSTOM).getValue("README.txt")
+    assertThat(customReadme).contains("Scope:     Espresso Machine")
+    assertThat(customReadme).contains("Inside each thing folder:")
+    assertThat(customReadme).contains("csv/00_Thing_Info.csv")
+    assertThat(customReadme).contains("Tabs: Thing Info -> Logs -> Tasks -> Issues -> People")
+    assertThat(customReadme.lowercase()).doesNotContain("aircraft")
+    assertThat(customReadme).doesNotContain("decimal hours")
+
+    val carWithEngine = car().copy(
+      components = listOf(Component(slot_key = "engine", make = "Honda", model = "K20C2")),
+    )
+    val carReadme = entries(carWithEngine, CanonicalTemplates.AUTOMOTIVE).getValue("README.txt")
+    assertThat(carReadme).contains("Scope:     Honda Civic (1LGBH41JXMN491470)")
+    assertThat(carReadme).contains("Inside each vehicle folder:")
+    assertThat(carReadme).contains("csv/00_Vehicle_Info.csv")
+    assertThat(carReadme).contains(
+      "Tabs: Vehicle Info -> Components -> Service Records -> Services -> Issues -> Mechanics"
+    )
+    assertThat(carReadme).contains("Meter readings include their template units (Odometer in mi).")
+    assertThat(carReadme.lowercase()).doesNotContain("aircraft")
+    assertThat(carReadme).doesNotContain("00_Aircraft_Info.csv")
+    assertThat(carReadme).doesNotContain("decimal hours")
+
+    val plane = Thing(
+      id = "plane-readme",
+      spec = listOf(
+        Spec(key = "tail_number", value_ = "N12345"),
+        Spec(key = "make", value_ = "Cessna"),
+        Spec(key = "model", value_ = "172"),
+      ),
+    )
+    val planeReadme = entries(plane, AirplaneTemplate.TEMPLATE).getValue("README.txt")
+    assertThat(planeReadme).startsWith("SquawkIt Logbook Export")
+    assertThat(planeReadme).contains("Scope:     N12345 (Cessna 172)")
+    assertThat(planeReadme).contains("Inside each aircraft folder:")
+    assertThat(planeReadme).contains("csv/00_Thing_Info.csv")
+    assertThat(planeReadme).contains(
+      "Tabs: Thing Info -> Airframe -> Engine Unknown -> Prop Unknown -> Tasks -> Squawks -> Technicians"
+    )
+    assertThat(planeReadme).contains("decimal hours (1247.3, not 1247:18)")
+    assertThat(planeReadme).doesNotContain("00_Aircraft_Info.csv")
+
+    // Mixed multi-category archive (Airplane + Car + Home)
+    val mixedBundles = listOf(
+      ThingBundle(
+        thing = ThingInflater.inflate(plane, AirplaneTemplate.TEMPLATE),
+        logs = emptyList(),
+        tasks = emptyList(),
+        dueByTaskId = emptyMap(),
+        lastCompliedByTaskId = emptyMap(),
+        squawks = emptyList(),
+        tasksById = emptyMap(),
+        squawksById = emptyMap(),
+        techniciansById = emptyMap(),
+      ),
+      ThingBundle(
+        thing = ThingInflater.inflate(car(), CanonicalTemplates.AUTOMOTIVE),
+        logs = emptyList(),
+        tasks = emptyList(),
+        dueByTaskId = emptyMap(),
+        lastCompliedByTaskId = emptyMap(),
+        squawks = emptyList(),
+        tasksById = emptyMap(),
+        squawksById = emptyMap(),
+        techniciansById = emptyMap(),
+      ),
+      ThingBundle(
+        thing = ThingInflater.inflate(home(), CanonicalTemplates.HOME),
+        logs = emptyList(),
+        tasks = emptyList(),
+        dueByTaskId = emptyMap(),
+        lastCompliedByTaskId = emptyMap(),
+        squawks = emptyList(),
+        tasksById = emptyMap(),
+        squawksById = emptyMap(),
+        techniciansById = emptyMap(),
+      ),
+    )
+    val mixedReadme = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (364)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = mixedBundles.map { ThingId(it.thing.id) },
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = mixedBundles,
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    ).first { it.path == "README.txt" }.bytes.decodeToString()
+
+    assertThat(mixedReadme).contains("Scope:     3 items")
+    assertThat(mixedReadme).contains("Inside each item folder:")
+    assertThat(mixedReadme).contains("- N12345_Cessna_172/ (Airplane)")
+    assertThat(mixedReadme).contains("- Honda_Civic_1LGBH41JXMN491470/ (Automotive)")
+    assertThat(mixedReadme).contains("- Lake_house/ (Home)")
+    assertThat(mixedReadme).contains("`csv/00_*_Info.csv`")
+    assertThat(mixedReadme).contains("decimal hours for aircraft logbooks; Odometer in mi")
+
+    // Format subset filtering: CSV-only vs PDF-only
+    val csvOnlyReadme = entries(
+      car(),
+      CanonicalTemplates.AUTOMOTIVE,
+      formats = setOf(ExportFormat.CSV),
+    ).getValue("README.txt")
+    assertThat(csvOnlyReadme).contains("Formats:   CSV")
+    assertThat(csvOnlyReadme).contains("How to import CSV files into Google Sheets")
+    assertThat(csvOnlyReadme).contains("CSV and attachments stay together.")
+    assertThat(csvOnlyReadme).doesNotContain("PDF")
+    assertThat(csvOnlyReadme).doesNotContain("XLSX")
+    assertThat(csvOnlyReadme).doesNotContain(".xlsx")
+
+    val pdfOnlyReadme = entries(
+      home(),
+      CanonicalTemplates.HOME,
+      formats = setOf(ExportFormat.PDF),
+    ).getValue("README.txt")
+    assertThat(pdfOnlyReadme).contains("Formats:   PDF")
+    assertThat(pdfOnlyReadme).contains("PDF reference")
+    assertThat(pdfOnlyReadme).contains("Exported files")
+    assertThat(pdfOnlyReadme).contains("PDF and attachments stay together.")
+    assertThat(pdfOnlyReadme).doesNotContain("CSV")
+    assertThat(pdfOnlyReadme).doesNotContain("XLSX")
+    assertThat(pdfOnlyReadme).doesNotContain(".xlsx")
+    assertThat(pdfOnlyReadme).doesNotContain("sheets.google.com")
+  }
 
 }
