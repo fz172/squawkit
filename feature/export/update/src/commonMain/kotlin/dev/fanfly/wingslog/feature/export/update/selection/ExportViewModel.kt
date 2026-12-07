@@ -10,7 +10,9 @@ import dev.fanfly.wingslog.core.template.CurrentThingTemplate
 import dev.fanfly.wingslog.core.template.TemplateRegistry
 import dev.fanfly.wingslog.core.template.displayLabel
 import dev.fanfly.wingslog.core.template.displaySubtitle
+import dev.fanfly.wingslog.datalog.DataLog
 import dev.fanfly.wingslog.feature.attachment.model.isFile
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDeliveryEmailSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDeliveryInfo
@@ -57,6 +59,7 @@ class ExportViewModel(
   private val logsManager: MaintenanceLogManager,
   private val taskDataManager: TaskDataManager,
   private val squawkManager: SquawkManager,
+  private val dataLogManager: DataLogManager,
   private val subscriptionManager: SubscriptionManager,
   private val auth: FirebaseAuth,
   private val currentThingTemplate: CurrentThingTemplate,
@@ -109,14 +112,18 @@ class ExportViewModel(
                   logsManager.observeLogs(thingId),
                   taskDataManager.observeTasks(thingId),
                   squawkManager.observeSquawks(thingId),
-                ) { logs, tasks, squawks ->
+                  dataLogManager.observe(thingId),
+                ) { logs, tasks, squawks, dataLogs ->
                   val attachmentSizeBytes =
                     logs.sumOf { it.attachments.exportedBytes() } +
                       tasks.sumOf { it.attachments.exportedBytes() } +
                       squawks.sumOf { it.attachments.exportedBytes() }
+                  val rawDataLogSizeBytes = dataLogs.rawExportBytes()
                   item.toSelectionRow(
                     logCount = logs.size,
                     attachmentSizeBytes = attachmentSizeBytes,
+                    dataLogCount = dataLogs.size,
+                    rawDataLogSizeBytes = rawDataLogSizeBytes,
                   )
                 }
               }
@@ -222,6 +229,11 @@ class ExportViewModel(
       current.formats + format
     }
     current.copy(formats = next)
+      .recomputeEstimates()
+  }
+
+  fun onToggleIncludeRawDataLogs(include: Boolean) = reduceConfiguring { current ->
+    current.copy(includeRawDataLogs = include)
       .recomputeEstimates()
   }
 
@@ -355,6 +367,7 @@ class ExportViewModel(
     formats = formats,
     destinationEmail = latestDeliveryInfo?.destinationEmail,
     destinationEmailSource = latestDeliveryInfo?.source?.name,
+    includeRawDataLogs = includeRawDataLogs && selectedDataLogCount > 0,
   )
 
   private fun ExportProgress.toUiState(): ExportUiState = when (this) {
@@ -386,6 +399,8 @@ class ExportViewModel(
     val selectedRows = things.filter { it.thingId in selectedThingIds }
     val logCount = selectedRows.sumOf { it.logCount }
     val attachmentBytes = selectedRows.sumOf { it.attachmentSizeBytes }
+    val selectedDataLogCount = selectedRows.sumOf { it.dataLogCount }
+    val selectedRawDataLogBytes = selectedRows.sumOf { it.rawDataLogSizeBytes }
     // Per-format contribution; attachments and README ride along regardless of selection.
     val reportBytes = formats.sumOf { format ->
       when (format) {
@@ -394,15 +409,21 @@ class ExportViewModel(
         ExportFormat.XLSX -> 40_000L + (logCount * 220L) + (selectedRows.size * 10_000L)
       }
     }
+    val rawBytesContribution = if (includeRawDataLogs) selectedRawDataLogBytes else 0L
     return copy(
       estimatedLogCount = logCount,
-      estimatedSizeBytes = if (selectedRows.isEmpty()) 0L else reportBytes + attachmentBytes,
+      selectedDataLogCount = selectedDataLogCount,
+      selectedRawDataLogSizeBytes = selectedRawDataLogBytes,
+      estimatedSizeBytes = if (selectedRows.isEmpty()) 0L
+      else reportBytes + attachmentBytes + rawBytesContribution,
     )
   }
 
   private fun Thing.toSelectionRow(
     logCount: Int,
     attachmentSizeBytes: Long,
+    dataLogCount: Int,
+    rawDataLogSizeBytes: Long,
   ): ThingSelectionRow {
     val template = templateRegistry.forThingWithFallback(this)
     return ThingSelectionRow(
@@ -412,10 +433,17 @@ class ExportViewModel(
       logCount = logCount,
       attachmentSizeBytes = attachmentSizeBytes,
       iconKey = template.icon,
+      dataLogCount = dataLogCount,
+      rawDataLogSizeBytes = rawDataLogSizeBytes,
     )
   }
 
-  // References (LINK, DATA_LOG) own no bytes; a data log's file is not exported in V1.
+  // Multi-session SkyView logs from one import share a single `raw_file.id` blob; count once.
+  private fun List<DataLog>.rawExportBytes(): Long =
+    distinctBy { dataLog ->
+      dataLog.raw_file?.id?.takeIf { it.isNotBlank() } ?: dataLog.id?.value.orEmpty()
+    }.sumOf { dataLog -> dataLog.raw_size_bytes.coerceAtLeast(0L) }
+
   private fun List<Attachment>.exportedBytes(): Long = filter { attachment ->
     attachment.type.isFile
   }.sumOf { attachment ->

@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import dev.fanfly.wingslog.core.analytics.NoOpAnalyticsManager
 import dev.fanfly.wingslog.core.template.CurrentThingTemplate
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDeliveryEmailSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportManager
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
@@ -37,6 +38,7 @@ class ExportViewModelDeliveryTest {
   private val logsManager: MaintenanceLogManager = mockk()
   private val taskDataManager: TaskDataManager = mockk()
   private val squawkManager: SquawkManager = mockk()
+  private val dataLogManager: DataLogManager = mockk()
 
   private lateinit var fleetManager: FleetManager
   private lateinit var subscriptionManager: SubscriptionManager
@@ -73,6 +75,7 @@ class ExportViewModelDeliveryTest {
       logsManager = logsManager,
       taskDataManager = taskDataManager,
       squawkManager = squawkManager,
+      dataLogManager = dataLogManager,
       subscriptionManager = subscriptionManager,
       auth = auth,
       currentThingTemplate = mockk<CurrentThingTemplate>(relaxed = true),

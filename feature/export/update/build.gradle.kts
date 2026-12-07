@@ -43,6 +43,7 @@ kotlin {
       implementation(project(":feature:logs:datamanager"))
       implementation(project(":feature:squawk:datamanager"))
       implementation(project(":feature:tasks:datamanager"))
+      implementation(project(":feature:datalog:datamanager"))
       implementation(project(":core:analytics"))
       implementation(project(":core:template"))
       implementation(project(":core:sharedassets"))

@@ -5,9 +5,15 @@ import dev.fanfly.wingslog.core.template.ThingInflater
 import dev.fanfly.wingslog.core.template.canonical.AirplaneTemplate
 import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
+import dev.fanfly.wingslog.datalog.DataLog
+import dev.fanfly.wingslog.datalog.DataLogFormat
+import dev.fanfly.wingslog.datalog.DataLogSeries
+import dev.fanfly.wingslog.datalog.DataLogSeriesKind
+import dev.fanfly.wingslog.datalog.DataLogSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.TaskOrigin
@@ -459,6 +465,61 @@ class PdfExportWriterTest {
       "Author",
       "Edited",
       "Comment",
+    ).inOrder()
+
+    val dataLogsBundle = planeWithSourceBundle.copy(
+      dataLogs = listOf(
+        DataLog(
+          id = DataLogId("dl-1"),
+          format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X,
+          source = DataLogSource(product = "GDU 460"),
+          start = WireInstant.parse("2025-05-10T15:30:00Z"),
+          duration_seconds = 4320,
+          sample_count = 4320,
+          sample_rate_hz = 1.0f,
+          airborne = true,
+          file_name = "flight.csv",
+          raw_size_bytes = 1024L,
+          series = listOf(
+            DataLogSeries(
+              column = 1,
+              name = "Oil Temp",
+              short_name = "OilT",
+              unit = "F",
+              kind = DataLogSeriesKind.DATA_LOG_SERIES_KIND_NUMERIC,
+              canonical_id = "engine[1].oil_temp",
+              min = 180.0,
+              max = 205.0,
+              sample_count = 4320,
+            )
+          ),
+        )
+      ),
+    )
+    val dataLogsPdf = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(dataLogsBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.PDF),
+      ),
+      bundles = listOf(dataLogsBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    ).first { it.path.endsWith(".pdf") }.bytes.decodeToString()
+    assertThat(extractAllSectionHeaders(dataLogsPdf)["15 Data Logs"]).containsExactly(
+      "Start",
+      "Duration",
+      "Session",
+      "Route",
+      "Avionics",
+      "Sampling",
+      "Series Summary",
+      "File",
     ).inOrder()
   }
 

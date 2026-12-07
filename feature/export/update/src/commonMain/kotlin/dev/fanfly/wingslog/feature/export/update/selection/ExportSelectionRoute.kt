@@ -66,6 +66,7 @@ fun ExportSelectionRoute(
     onSelectAll = viewModel::onSelectAll,
     onClearAll = viewModel::onClearAll,
     onToggleFormat = viewModel::onToggleFormat,
+    onToggleIncludeRawDataLogs = viewModel::onToggleIncludeRawDataLogs,
     onDateRangeChange = viewModel::onDateRangeChange,
     onCustomRangeChange = viewModel::onCustomRangeChange,
     onExport = viewModel::onExport,

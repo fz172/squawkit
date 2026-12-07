@@ -179,6 +179,11 @@ class LogbookExportAggregator(
       }
       .sortedBy { it.created_at?.getEpochSecond() ?: Long.MIN_VALUE }
 
+    val allDataLogs = dataLogsDeferred.await()
+    val dataLogsInRange = allDataLogs
+      .filter { dataLog -> request.dateRange.includes(dataLog.start) }
+      .sortedBy { it.start?.getEpochSecond() ?: Long.MIN_VALUE }
+
     ThingBundle(
       thing = thing,
       logs = logsInRange,
@@ -191,7 +196,7 @@ class LogbookExportAggregator(
       tasksById = allTasks.associateBy { it.id },
       squawksById = allSquawks.associateBy { it.id },
       techniciansById = techniciansById,
-      dataLogDurationsById = dataLogsDeferred.await()
+      dataLogDurationsById = allDataLogs
         .associate { it.dataLogId.value to it.duration_seconds },
       manualReadings = manualReadings,
       currentReadings = currentReadings,
@@ -199,6 +204,7 @@ class LogbookExportAggregator(
       selfTechnicianId = selfTechnicianIdDeferred.await(),
       exporterUid = currentUserUid()?.takeIf { it.isNotBlank() },
       comments = commentsForExportedParents,
+      dataLogs = dataLogsInRange,
     )
   }
 

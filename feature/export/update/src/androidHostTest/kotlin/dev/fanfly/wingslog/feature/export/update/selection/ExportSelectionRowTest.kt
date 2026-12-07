@@ -7,19 +7,27 @@ import dev.fanfly.wingslog.core.template.CurrentThingTemplate
 import dev.fanfly.wingslog.core.template.ThingInflater
 import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
+import dev.fanfly.wingslog.datalog.DataLog
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
+import dev.fanfly.wingslog.feature.export.datamanager.ExportManager
+import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetEntry
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
 import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.subscription.datamanager.SubscriptionManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
+import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Attachment
+import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Thing
 import dev.gitlive.firebase.auth.FirebaseAuth
 import dev.gitlive.firebase.auth.FirebaseUser
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,9 +61,12 @@ class ExportSelectionRowTest {
   @After
   fun tearDown() = Dispatchers.resetMain()
 
-  private fun viewModel(): ExportViewModel =
+  private fun viewModel(
+    exportManager: ExportManager = mockk(relaxed = true),
+    dataLogsByThingId: Map<ThingId, List<DataLog>> = emptyMap(),
+  ): ExportViewModel =
     ExportViewModel(
-      exportManager = mockk(relaxed = true),
+      exportManager = exportManager,
       fleetManager = mockk<FleetManager> { every { observeFleetDashboard() } returns fleet },
       logsManager = mockk<MaintenanceLogManager> {
         every { observeLogs(any<ThingId>()) } returns flowOf(emptyList())
@@ -65,6 +76,11 @@ class ExportSelectionRowTest {
       },
       squawkManager = mockk<SquawkManager> {
         every { observeSquawks(any()) } returns flowOf(emptyList())
+      },
+      dataLogManager = mockk<DataLogManager> {
+        every { observe(any<ThingId>()) } answers {
+          flowOf(dataLogsByThingId[firstArg()] ?: emptyList())
+        }
       },
       subscriptionManager = mockk<SubscriptionManager> {
         every { canEmailExports() } returns flowOf(false)
@@ -168,6 +184,77 @@ class ExportSelectionRowTest {
       advanceUntilIdle()
 
       assertThat(rows(vm).map { it.label }).containsNoneOf("", "—")
+    }
+
+  @Test
+  fun `raw data logs toggle defaults off, dedupes shared SkyView blobs, updates estimate, and flows into request`() =
+    runTest(dispatcher) {
+      fleet.value = listOf(entry(Thing(id = "h1", name = "Plain"), CanonicalTemplates.HOME))
+      val plainVm = viewModel()
+      advanceUntilIdle()
+      val plainState = plainVm.state.value as ExportUiState.Configuring
+      assertThat(plainState.includeRawDataLogs).isFalse()
+      assertThat(plainState.selectedDataLogCount).isEqualTo(0)
+
+      val planeId = ThingId("p1")
+      fleet.value = listOf(entry(Thing(id = "p1", name = "Skyhawk"), CanonicalTemplates.HOME))
+      val requestSlot = slot<ExportRequest>()
+      val exportManager = mockk<ExportManager>(relaxed = true) {
+        every { exportLogs(capture(requestSlot)) } returns flowOf()
+      }
+      val vm = viewModel(
+        exportManager = exportManager,
+        dataLogsByThingId = mapOf(
+          planeId to listOf(
+            DataLog(
+              id = DataLogId("dl-1"),
+              raw_size_bytes = 500_000L,
+              raw_file = Attachment(
+                id = "shared-sv",
+                type = AttachmentType.ATTACHMENT_TYPE_FILE,
+              ),
+            ),
+            DataLog(
+              id = DataLogId("dl-2"),
+              raw_size_bytes = 500_000L,
+              raw_file = Attachment(
+                id = "shared-sv",
+                type = AttachmentType.ATTACHMENT_TYPE_FILE,
+              ),
+            ),
+            DataLog(
+              id = DataLogId("dl-3"),
+              raw_size_bytes = 250_000L,
+              raw_file = Attachment(
+                id = "g3x-1",
+                type = AttachmentType.ATTACHMENT_TYPE_FILE,
+              ),
+            ),
+          )
+        ),
+      )
+      advanceUntilIdle()
+
+      val initial = vm.state.value as ExportUiState.Configuring
+      assertThat(initial.includeRawDataLogs).isFalse()
+      assertThat(initial.selectedDataLogCount).isEqualTo(3)
+      assertThat(initial.selectedRawDataLogSizeBytes).isEqualTo(750_000L)
+      val baseEstimate = initial.estimatedSizeBytes
+
+      vm.onToggleIncludeRawDataLogs(true)
+      val toggledOn = vm.state.value as ExportUiState.Configuring
+      assertThat(toggledOn.includeRawDataLogs).isTrue()
+      assertThat(toggledOn.estimatedSizeBytes).isEqualTo(baseEstimate + 750_000L)
+
+      vm.onExport()
+      advanceUntilIdle()
+      assertThat(requestSlot.captured.includeRawDataLogs).isTrue()
+
+      vm.onDone()
+      vm.onToggleThing(planeId)
+      val deselected = vm.state.value as ExportUiState.Configuring
+      assertThat(deselected.selectedDataLogCount).isEqualTo(0)
+      assertThat(deselected.selectedRawDataLogSizeBytes).isEqualTo(0L)
     }
 
 }

@@ -9,6 +9,7 @@ import dev.fanfly.wingslog.feature.comments.datamanager.CommentManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.export.datamanager.ExportManager
 import dev.fanfly.wingslog.feature.export.datamanager.impl.AttachmentExportResolver
+import dev.fanfly.wingslog.feature.export.datamanager.impl.DataLogExportResolver
 import dev.fanfly.wingslog.feature.export.datamanager.impl.ExportDeliveryBackend
 import dev.fanfly.wingslog.feature.export.datamanager.impl.ExportFileStore
 import dev.fanfly.wingslog.feature.export.datamanager.impl.ExportHistoryRemoteRepository
@@ -38,6 +39,7 @@ val exportDataManagerModule = module {
       get<BlobFilesystem>(),
     )
   }
+  single { DataLogExportResolver(get<DataLogManager>()) }
   single {
     LogbookExportAggregator(
       fleetManager = get<FleetManager>(),
@@ -64,6 +66,7 @@ val exportDataManagerModule = module {
     ExportManagerImpl(
       aggregator = get<LogbookExportAggregator>(),
       attachmentExportResolver = get<AttachmentExportResolver>(),
+      dataLogExportResolver = get<DataLogExportResolver>(),
       archiveBuilder = get<LogbookExportArchiveBuilder>(),
       templateRegistry = get<TemplateRegistry>(),
       zipFileWriter = get<ZipFileWriter>(),

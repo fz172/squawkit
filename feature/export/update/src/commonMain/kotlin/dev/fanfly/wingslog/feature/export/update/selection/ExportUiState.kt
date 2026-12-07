@@ -29,6 +29,9 @@ sealed interface ExportUiState {
     val emailDeliveryLocked: Boolean = false,
     val estimatedSizeBytes: Long = 0L,
     val estimatedLogCount: Int = 0,
+    val includeRawDataLogs: Boolean = false,
+    val selectedDataLogCount: Int = 0,
+    val selectedRawDataLogSizeBytes: Long = 0L,
     val isLoadingThings: Boolean = true,
   ) : ExportUiState
 

@@ -1,11 +1,17 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import com.google.common.truth.Truth.assertThat
+import dev.fanfly.wingslog.core.model.id.value
 import dev.fanfly.wingslog.core.template.MeterKeys
 import dev.fanfly.wingslog.core.template.ThingInflater
 import dev.fanfly.wingslog.core.template.canonical.AirplaneTemplate
 import dev.fanfly.wingslog.core.template.canonical.CanonicalTemplates
 import dev.fanfly.wingslog.core.template.impl.BakedInTemplateRegistry
+import dev.fanfly.wingslog.datalog.DataLog
+import dev.fanfly.wingslog.datalog.DataLogFormat
+import dev.fanfly.wingslog.datalog.DataLogSeries
+import dev.fanfly.wingslog.datalog.DataLogSeriesKind
+import dev.fanfly.wingslog.datalog.DataLogSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
@@ -2231,6 +2237,190 @@ class LogbookExportArchiveBuilderTest {
 
     assertThat(readme).contains("csv/12_Comments.csv")
     assertThat(readme).contains("-> Comments ->")
+  }
+
+  @Test
+  fun buildEntries_exportsDataLogsCatalogAndOptionalRawFilesWhenEnabled() = runTest {
+    val g3xFlight = DataLog(
+      id = DataLogId("dl-g3x"),
+      format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X,
+      source = DataLogSource(
+        product = "GDU 460",
+        software_version = "9.20",
+        airframe_hours = "1240.5",
+        engine_hours = "410.2",
+      ),
+      start = WireInstant.parse("2025-05-10T15:30:00Z"),
+      duration_seconds = 5400,
+      sample_count = 5400,
+      sample_rate_hz = 1.0f,
+      airborne = true,
+      start_location_ident = "KSQL",
+      end_location_ident = "KPAO",
+      file_name = "log_250510_153000.csv",
+      raw_size_bytes = 2_621_440L,
+      series = listOf(
+        DataLogSeries(
+          column = 1,
+          name = "Oil Temperature",
+          short_name = "OilT",
+          unit = "F",
+          kind = DataLogSeriesKind.DATA_LOG_SERIES_KIND_NUMERIC,
+          canonical_id = "engine[1].oil_temp",
+          min = 175.0,
+          max = 208.5,
+          sample_count = 5400,
+        ),
+        DataLogSeries(
+          column = 2,
+          name = "Discrete Event",
+          kind = DataLogSeriesKind.DATA_LOG_SERIES_KIND_DISCRETE,
+          sample_count = 5400,
+        ),
+      ),
+    )
+    val skyviewGround = DataLog(
+      id = DataLogId("dl-sv-1"),
+      format = DataLogFormat.DATA_LOG_FORMAT_DYNON_SKYVIEW,
+      source = DataLogSource(product = "HDX"),
+      start = WireInstant.parse("2025-05-12T10:00:00Z"),
+      start_approximate = true,
+      duration_seconds = 600,
+      sample_count = 600,
+      sample_rate_hz = 1.0f,
+      airborne = false,
+      file_name = "skyview_session.csv",
+      raw_size_bytes = 512_000L,
+    )
+    val missingG1000 = DataLog(
+      id = DataLogId("dl-g1000"),
+      format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G1000,
+      start = WireInstant.parse("2025-05-14T12:00:00Z"),
+      duration_seconds = 3600,
+      airborne = true,
+      file_name = "g1000_missing.csv",
+      raw_size_bytes = 1_048_576L,
+    )
+
+    val builder = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0.260520.2 (366)",
+    )
+    val bundle = thingBundle(logs = emptyList()).copy(
+      dataLogs = listOf(g3xFlight, skyviewGround, missingG1000),
+    )
+
+    // Catalog-only (includeRawDataLogs = false) omits raw ZIP payloads and unavailable markers.
+    val catalogOnlyEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        includeRawDataLogs = false,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val catalogCsv =
+      requireNotNull(catalogOnlyEntries["$thingFolder/csv/15_Data_Logs.csv"]?.bytes?.decodeToString())
+    val catalogXlsx = readZipEntries(
+      requireNotNull(catalogOnlyEntries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val catalogPdf =
+      requireNotNull(catalogOnlyEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+    assertThat(catalogCsv.lineSequence().first())
+      .isEqualTo("Start,Duration,Session,Route,Avionics,Sampling,Series Summary,File")
+    assertThat(catalogCsv).contains("2025-05-10 15:30,1h 30m,Flight,KSQL -> KPAO")
+    assertThat(catalogCsv).contains("Garmin G3X - GDU 460 (9.20)\nAF 1240.5 / Eng 410.2")
+    assertThat(catalogCsv).contains("5400 @ 1 Hz")
+    assertThat(catalogCsv).contains("OilT: 175..208.5 F; +1 more (2 total)")
+    assertThat(catalogCsv).contains("log_250510_153000.csv (2.5 MB)")
+    assertThat(catalogCsv).contains("2025-05-12 10:00 (approx.),10m 00s,Ground run")
+    assertThat(catalogCsv).doesNotContain("[raw file unavailable]")
+    assertThat(catalogOnlyEntries.keys.none { it.contains("/data_logs/") }).isTrue()
+
+    assertThat(catalogXlsx).contains("<sheet name=\"15 Data Logs\"")
+    assertThat(catalogXlsx).contains("Garmin G3X - GDU 460")
+    assertThat(catalogPdf).contains("(15 Data Logs)")
+    assertThat(catalogPdf).contains("KSQL -> KPAO")
+
+    // With includeRawDataLogs = true: bundles raw bytes once per file and notes missing blobs.
+    val rawPayload = DataLogExportPayload(
+      dataLogId = g3xFlight.id!!.value,
+      relativePath = "data_logs/g3x1_log_250510_153000.csv",
+      bytes = "col1,col2\n1,2\n".encodeToByteArray(),
+    )
+    val skyviewPayload = DataLogExportPayload(
+      dataLogId = skyviewGround.id!!.value,
+      relativePath = "data_logs/sv99_skyview_session.csv",
+      bytes = "sv,val\n".encodeToByteArray(),
+    )
+    val manifest = DataLogExportManifest(
+      byDataLogId = mapOf(
+        rawPayload.dataLogId to rawPayload,
+        skyviewPayload.dataLogId to skyviewPayload,
+      ),
+      notes = listOf("Data log g1000_missing.csv could not be downloaded."),
+    )
+    val withRawEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(bundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        includeRawDataLogs = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = emptyMap(),
+      dataLogManifests = mapOf(bundle.thing.id to manifest),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val rawCsv =
+      requireNotNull(withRawEntries["$thingFolder/csv/15_Data_Logs.csv"]?.bytes?.decodeToString())
+    val rawReadme = requireNotNull(withRawEntries["README.txt"]?.bytes?.decodeToString())
+    val rawPdf =
+      requireNotNull(withRawEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+    assertThat(rawCsv)
+      .contains("log_250510_153000.csv (2.5 MB) -> data_logs/g3x1_log_250510_153000.csv")
+    assertThat(rawCsv)
+      .contains("g1000_missing.csv (1 MB) -> [raw file unavailable]")
+    assertThat(withRawEntries["$thingFolder/data_logs/g3x1_log_250510_153000.csv"]?.bytes)
+      .isEqualTo(rawPayload.bytes)
+    assertThat(withRawEntries["$thingFolder/data_logs/sv99_skyview_session.csv"]?.bytes)
+      .isEqualTo(skyviewPayload.bytes)
+    assertThat(rawReadme).contains("data_logs/")
+    assertThat(rawReadme).contains("Data log g1000_missing.csv could not be downloaded.")
+    assertThat(rawPdf).contains("Data log g1000_missing.csv could not be downloaded.")
+
+    // Templates without SECTION_DATA_LOGS (Car) omit 15_Data_Logs even if dataLogs is populated.
+    val carWithDataLogs = thingBundle(
+      logs = emptyList(),
+      thing = Thing(id = "car-1", name = "Civic"),
+    ).copy(
+      thing = ThingInflater.inflate(
+        Thing(id = "car-1", name = "Civic"),
+        CanonicalTemplates.AUTOMOTIVE,
+      ),
+      dataLogs = listOf(g3xFlight),
+    )
+    val carEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(carWithDataLogs.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(carWithDataLogs),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    assertThat(carEntries.keys.none { it.endsWith("15_Data_Logs.csv") }).isTrue()
   }
 
   private fun thingBundle(

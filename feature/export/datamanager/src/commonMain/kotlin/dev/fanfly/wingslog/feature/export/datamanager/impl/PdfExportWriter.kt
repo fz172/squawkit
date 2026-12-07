@@ -655,22 +655,27 @@ internal fun pdfColumnWeight(header: String): Float =
     "Work Description" -> 3.9f
     "Description" -> 4.0f
     "Comment" -> 4.2f
+    "Series Summary" -> 3.5f
     "Task Details", "Compliance Details" -> 2.4f
     "Attachments" -> 2.45f
+    "File" -> 2.2f
     "Addressed By" -> 2.1f
+    "Avionics" -> 2.0f
     "Parent Title" -> 1.9f
     "Title", "Schedule", "Notes" -> 1.8f
     "Source" -> 1.7f
     "Inspections" -> 1.55f
     "Status" -> 1.5f
     "Squawks Addressed" -> 1.35f
-    "Author" -> 1.3f
-    "Technician", "Mechanic", "Person", "One-Time" -> 1.25f
+    "Author", "Start" -> 1.3f
+    "Technician", "Mechanic", "Person", "One-Time", "Route" -> 1.25f
+    "Sampling" -> 1.2f
     "Reference #", "Reference Numbers" -> 1.15f
     "Component", "Component Serial", "Type", "Parent Type", "Edited",
     "Action Date", "Last Complied - Date", "Next Due - Date", "Created", "Priority" -> 1.1f
 
-    "Last Complied - Meter", "Next Due - Meter", "Authority" -> 1.0f
+    "Last Complied - Meter", "Next Due - Meter", "Authority", "Session" -> 1.0f
+    "Duration" -> 0.95f
     "Date", "Cert #" -> 0.9f
     "Airframe Time", "Engine Time", "Prop Time" -> 0.82f
     "Cert Type" -> 0.75f

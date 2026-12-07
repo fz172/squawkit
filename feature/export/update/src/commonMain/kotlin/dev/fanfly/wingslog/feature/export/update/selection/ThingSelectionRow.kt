@@ -20,4 +20,6 @@ data class ThingSelectionRow(
   val attachmentSizeBytes: Long,
   /** The template's icon key, drawn by `thingIcon`; blank falls back to the generic mark. */
   val iconKey: String = "",
+  val dataLogCount: Int = 0,
+  val rawDataLogSizeBytes: Long = 0L,
 )
