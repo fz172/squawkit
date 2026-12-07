@@ -14,6 +14,7 @@ import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
+import dev.fanfly.wingslog.id.TechnicianId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.thing.Component
@@ -532,5 +533,45 @@ class LogbookExportAggregatorTest {
       sqPreFixedIn.id,
       sqInFixedPost.id,
     ).inOrder()
+  }
+
+  @Test
+  fun collect_populatesSelfTechnicianIdAndExporterUid() = runTest {
+    val agg = LogbookExportAggregator(
+      fleetManager = mockk<FleetManager> {
+        every { loadThing(thing) } returns flowOf(Thing(id = thingId))
+      },
+      logsManager = mockk<MaintenanceLogManager> {
+        every { observeLogs(thing) } returns flowOf(emptyList())
+        every { observeManualReadings(thing) } returns flowOf(emptyList())
+      },
+      tasksManager = mockk<TaskDataManager> {
+        every { observeTasks(thing) } returns flowOf(emptyList())
+      },
+      taskDueManager = mockk<TaskDueManager>(relaxed = true),
+      squawkManager = mockk<SquawkManager> {
+        every { observeSquawks(thing) } returns flowOf(emptyList())
+      },
+      technicianManager = mockk<TechnicianManager>(relaxed = true) {
+        every { observeSelfId() } returns flowOf(TechnicianId("tech-self"))
+      },
+      dataLogManager = mockk<DataLogManager> {
+        every { observe(thing) } returns flowOf(emptyList())
+      },
+      timeZone = TimeZone.UTC,
+      currentUserUid = { "uid-owner" },
+    )
+
+    val bundle = agg.collect(
+      request = ExportRequest(
+        thingIds = listOf(thing),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      thingId = thing,
+    )
+
+    assertThat(bundle.selfTechnicianId).isEqualTo("tech-self")
+    assertThat(bundle.exporterUid).isEqualTo("uid-owner")
   }
 }

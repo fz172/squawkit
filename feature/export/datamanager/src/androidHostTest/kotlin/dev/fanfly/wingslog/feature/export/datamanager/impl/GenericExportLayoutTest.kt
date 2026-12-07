@@ -1731,4 +1731,69 @@ class GenericExportLayoutTest {
       assertThat(homeTasksCsv).contains("Every April & October (15th)")
     }
 
+  @Test
+  fun genericTechniciansExportMultiCertRolesAndLinkedProfileAcrossCsvXlsxAndPdf() = runTest {
+    val linkedMechanic = Technician(
+      id = "car-linked",
+      name = "Alex Rivera",
+      source_uid = "uid-collab-secret",
+      certifications = listOf(
+        Certification(type = "ase", number = "ASE-77"),
+        Certification(type = "electrician", number = "EL-504"),
+      ),
+    )
+    val manualGarage = Technician(id = "car-manual", name = "Corner Garage")
+    val carRaw = rawEntries(
+      thing = car(),
+      template = CanonicalTemplates.AUTOMOTIVE,
+      logs = listOf(MaintenanceLog(id = "cl-1", technician_id = linkedMechanic.id)),
+      techniciansById = mapOf(
+        linkedMechanic.id to linkedMechanic,
+        manualGarage.id to manualGarage,
+      ),
+    )
+    val carMechanicsCsv =
+      carRaw.entries.first { it.key.endsWith("20_Mechanics.csv") }.value.decodeToString()
+    val carWorkbook =
+      readZipEntries(carRaw.entries.first { it.key.endsWith(".xlsx") }.value).values.joinToString("\n")
+    val carPdfText = carRaw.entries.first { it.key.endsWith(".pdf") }.value.decodeToString()
+
+    assertThat(carMechanicsCsv.lineSequence().first())
+      .isEqualTo("Name,Cert Type,Cert #,Cert Expiration,Roles,Profile")
+    assertThat(carMechanicsCsv).contains("\"Automotive, Home\",Linked account")
+    assertThat(carMechanicsCsv).contains("Corner Garage,,,,,Manual")
+    assertThat(carMechanicsCsv).doesNotContain("uid-collab-secret")
+
+    assertThat(carWorkbook).contains("Roles")
+    assertThat(carWorkbook).contains("Profile")
+    assertThat(carWorkbook).contains("Automotive, Home")
+    assertThat(carWorkbook).doesNotContain("uid-collab-secret")
+
+    val mechanicsSection = carPdfText.substringAfter("(Mechanics) Tj")
+    assertThat(mechanicsSection).contains("(Roles)")
+    assertThat(mechanicsSection).contains("(Profile)")
+    assertThat(mechanicsSection).contains("(Automotive, Home)")
+    assertThat(mechanicsSection).contains("(Linked account)")
+    assertThat(mechanicsSection).contains("(Manual)")
+    assertThat(carPdfText).doesNotContain("uid-collab-secret")
+
+    // Uncertified linked Bike collaborator gets Profile column without empty Cert columns or Roles.
+    val linkedBuddy = Technician(
+      id = "bike-linked",
+      name = "Sam Buddy",
+      source_uid = "uid-bike-buddy",
+    )
+    val bikeEntries = entries(
+      thing = Thing(id = "bike-1", name = "Gravel"),
+      template = CanonicalTemplates.BIKE,
+      logs = listOf(MaintenanceLog(id = "bkl-1", technician_id = linkedBuddy.id)),
+      techniciansById = mapOf(linkedBuddy.id to linkedBuddy),
+    )
+    val bikePeopleCsv =
+      bikeEntries.entries.first { it.key.endsWith("20_People.csv") }.value
+    assertThat(bikePeopleCsv.trimEnd().lines())
+      .containsExactly("Name,Profile", "Sam Buddy,Linked account")
+      .inOrder()
+  }
+
 }
