@@ -39,6 +39,7 @@ import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.feature.sharing.model.ShareRole
 import dev.fanfly.wingslog.feature.tasks.datamanager.forcedDueMeter
 import dev.fanfly.wingslog.feature.tasks.datamanager.meterKeyFor
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
@@ -451,6 +452,8 @@ class LogbookExportArchiveBuilder(
       add(listOf("Export App Version", appVersion))
       thing.exportTemplateMetadataRows()
         .forEach { (label, value) -> add(listOf(label, value)) }
+      bundle.collaboratorInfoRows()
+        .forEach { add(it) }
     }
   }
 
@@ -1874,6 +1877,7 @@ class LogbookExportArchiveBuilder(
             ),
           )
         )
+        export.bundle.collaboratorPdfSection()?.let(::add)
         val componentCards = thing.allComponentsInSlot(SlotKeys.ENGINE)
           .flatMapIndexed { index, engine ->
             buildList {
@@ -2090,6 +2094,7 @@ class LogbookExportArchiveBuilder(
             ),
           )
         )
+        bundle.collaboratorPdfSection()?.let(::add)
         // Whatever the template declares, walked recursively with slot metadata and spec fields.
         val componentCards = collectExportComponents(thing, template)
           .map { entry ->
@@ -2436,6 +2441,55 @@ class LogbookExportArchiveBuilder(
       add(listOf("Export App Version", appVersion))
       thing.exportTemplateMetadataRows()
         .forEach { (label, value) -> add(listOf(label, value)) }
+      bundle.collaboratorInfoRows()
+        .forEach { add(it) }
+    }
+  }
+
+  private fun ThingBundle.collaboratorInfoRows(): List<List<String>> {
+    if (collaborators.isEmpty()) return emptyList()
+    val lexicon = lexicon()
+    return buildList {
+      add(listOf("Collaborators", collaborators.size.toString()))
+      collaborators.forEachIndexed { index, collaborator ->
+        add(
+          listOf(
+            "Collaborator ${index + 1}",
+            "${collaborator.displayName} - ${collaborator.roleLabel(lexicon)}",
+          )
+        )
+      }
+    }
+  }
+
+  private fun ThingBundle.collaboratorPdfSection(): PdfSummarySection? {
+    if (collaborators.isEmpty()) return null
+    val lexicon = lexicon()
+    return PdfSummarySection(
+      title = "Collaborators",
+      cards = listOf(
+        PdfSummaryCard(
+          rows = collaborators.map { collaborator ->
+            PdfSummaryRow(
+              label = collaborator.roleLabel(lexicon),
+              value = collaborator.displayName,
+            )
+          }
+        )
+      ),
+    )
+  }
+
+  private fun ExportCollaborator.roleLabel(lexicon: Lexicon): String = when (role) {
+    ShareRole.OWNER -> if (isHost) "Owner (Host)" else "Co-owner"
+    ShareRole.TECHNICIAN -> {
+      val noun = lexicon.technician
+      val singular = noun?.singular?.trim().orEmpty()
+      if (noun == null || singular.isBlank() || singular.equals("person", ignoreCase = true)) {
+        "Contributor"
+      } else {
+        LexiconFormatter.titleCase(noun)
+      }
     }
   }
 

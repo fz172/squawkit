@@ -18,6 +18,7 @@ import dev.fanfly.wingslog.feature.export.datamanager.impl.LogbookExportAggregat
 import dev.fanfly.wingslog.feature.export.datamanager.impl.LogbookExportArchiveBuilder
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
 import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
+import dev.fanfly.wingslog.feature.sharing.datamanager.SharingManager
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
@@ -50,6 +51,7 @@ val exportDataManagerModule = module {
       technicianManager = get<TechnicianManager>(),
       dataLogManager = get<DataLogManager>(),
       commentManager = get<CommentManager>(),
+      sharingManager = get<SharingManager>(),
       currentUserUid = { get<FirebaseAuth>().currentUser?.uid },
     )
   }

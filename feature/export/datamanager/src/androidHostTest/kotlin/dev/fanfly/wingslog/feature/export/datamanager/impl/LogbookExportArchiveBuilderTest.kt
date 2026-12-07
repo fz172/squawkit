@@ -15,6 +15,7 @@ import dev.fanfly.wingslog.datalog.DataLogSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.feature.sharing.model.ShareRole
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.id.DataLogId
@@ -2421,6 +2422,128 @@ class LogbookExportArchiveBuilderTest {
       timeZone = TimeZone.UTC,
     ).associateBy { it.path }
     assertThat(carEntries.keys.none { it.endsWith("15_Data_Logs.csv") }).isTrue()
+  }
+
+  @Test
+  fun buildEntries_exportsCollaboratorRosterInInfoCsvXlsxAndPdfForAirplaneAndGeneric() = runTest {
+    val collaborators = listOf(
+      ExportCollaborator(displayName = "Jane Pilot", role = ShareRole.OWNER, isHost = true),
+      ExportCollaborator(displayName = "Alex Partner", role = ShareRole.OWNER, isHost = false),
+      ExportCollaborator(displayName = "Sam Wrench", role = ShareRole.TECHNICIAN, isHost = false),
+    )
+    val builder = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0.260520.2 (366)",
+    )
+    val sharedPlane = thingBundle(logs = emptyList()).copy(collaborators = collaborators)
+    val planeEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(sharedPlane.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(sharedPlane),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val planeInfo =
+      requireNotNull(planeEntries["$thingFolder/csv/00_Thing_Info.csv"]?.bytes?.decodeToString())
+    val planeXlsx = readZipEntries(
+      requireNotNull(planeEntries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    ).values.joinToString("\n")
+    val planePdf =
+      requireNotNull(planeEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+    assertThat(planeInfo).contains("Collaborators,3")
+    assertThat(planeInfo).contains("Collaborator 1,Jane Pilot - Owner (Host)")
+    assertThat(planeInfo).contains("Collaborator 2,Alex Partner - Co-owner")
+    assertThat(planeInfo).contains("Collaborator 3,Sam Wrench - Technician")
+    assertThat(planeXlsx).contains("Collaborator 1")
+    assertThat(planeXlsx).contains("Jane Pilot - Owner (Host)")
+    assertThat(planePdf).contains("(Collaborators)")
+    assertThat(planePdf).contains("(Owner \\(Host\\))")
+    assertThat(planePdf).contains("(Jane Pilot)")
+    assertThat(planePdf).contains("(Co-owner)")
+    assertThat(planePdf).contains("(Technician)")
+    assertThat(planePdf).contains("(Sam Wrench)")
+
+    // Generic template with specialized technician noun (Automotive -> Mechanic)
+    val sharedCar = thingBundle(
+      logs = emptyList(),
+      thing = Thing(id = "car-1", name = "Civic"),
+    ).copy(
+      thing = ThingInflater.inflate(
+        Thing(id = "car-1", name = "Civic"),
+        CanonicalTemplates.AUTOMOTIVE,
+      ),
+      collaborators = collaborators,
+    )
+    val carEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(sharedCar.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(sharedCar),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    val carInfo = requireNotNull(
+      carEntries.entries.first { it.key.endsWith("00_Vehicle_Info.csv") }.value.bytes.decodeToString()
+    )
+    val carPdf = requireNotNull(
+      carEntries.entries.first { it.key.endsWith(".pdf") }.value.bytes.decodeToString()
+    )
+    assertThat(carInfo).contains("Collaborator 3,Sam Wrench - Mechanic")
+    assertThat(carPdf).contains("(Mechanic)")
+
+    // Generic template with "person" falls back to "Contributor"
+    val sharedHome = thingBundle(
+      logs = emptyList(),
+      thing = Thing(id = "home-1", name = "Cabin"),
+    ).copy(
+      thing = ThingInflater.inflate(
+        Thing(id = "home-1", name = "Cabin"),
+        CanonicalTemplates.HOME,
+      ),
+      collaborators = collaborators,
+    )
+    val homeEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(sharedHome.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(sharedHome),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    val homeInfo = requireNotNull(
+      homeEntries.entries.first { it.key.endsWith("00_Home_Info.csv") }.value.bytes.decodeToString()
+    )
+    assertThat(homeInfo).contains("Collaborator 3,Sam Wrench - Contributor")
+
+    // Unshared Thing omits Collaborators completely
+    val unsharedPlane = thingBundle(logs = emptyList())
+    val unsharedEntries = builder.buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(unsharedPlane.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(unsharedPlane),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+    assertThat(unsharedEntries["$thingFolder/csv/00_Thing_Info.csv"]?.bytes?.decodeToString())
+      .doesNotContain("Collaborators")
+    assertThat(unsharedEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+      .doesNotContain("Collaborators")
   }
 
   private fun thingBundle(

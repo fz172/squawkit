@@ -40,4 +40,6 @@ data class ThingBundle(
   val comments: List<Comment> = emptyList(),
   /** Date-filtered flight data logs for this thing, oldest first (#1479). */
   val dataLogs: List<DataLog> = emptyList(),
+  /** Best-effort collaborator roster when the thing is actively shared (#1480). */
+  val collaborators: List<ExportCollaborator> = emptyList(),
 )

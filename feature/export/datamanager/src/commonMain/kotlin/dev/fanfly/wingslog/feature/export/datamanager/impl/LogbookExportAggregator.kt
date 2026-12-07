@@ -10,6 +10,9 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.fleet.datamanager.FleetManager
 import dev.fanfly.wingslog.feature.logs.datamanager.MaintenanceLogManager
+import dev.fanfly.wingslog.feature.sharing.datamanager.SharingManager
+import dev.fanfly.wingslog.feature.sharing.model.ShareMember
+import dev.fanfly.wingslog.feature.sharing.model.ShareRole
 import dev.fanfly.wingslog.feature.squawk.datamanager.SquawkManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDataManager
 import dev.fanfly.wingslog.feature.tasks.datamanager.TaskDueManager
@@ -22,10 +25,12 @@ import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.SquawkDismissReason
 import dev.fanfly.wingslog.thing.Technician
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -46,9 +51,11 @@ class LogbookExportAggregator(
   private val technicianManager: TechnicianManager,
   private val dataLogManager: DataLogManager,
   private val commentManager: CommentManager,
+  private val sharingManager: SharingManager,
   private val clock: Clock = Clock.System,
   private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
   private val currentUserUid: () -> String? = { null },
+  private val shareRosterTimeoutMs: Long = SHARE_ROSTER_TIMEOUT_MS,
 ) {
   /**
    * Collects thing, logs, tasks, squawks, and technician data for [thingId].
@@ -60,6 +67,12 @@ class LogbookExportAggregator(
     request: ExportRequest,
     thingId: ThingId
   ): ThingBundle = coroutineScope {
+    val myRole = sharingManager.observeMyRole(thingId)
+      .firstOrNull()
+    check(myRole != ShareRole.TECHNICIAN) {
+      "Only owners can export thing ${thingId.value}"
+    }
+
     val thingDeferred = async {
       fleetManager.loadThing(thingId)
         .first()
@@ -94,6 +107,7 @@ class LogbookExportAggregator(
       commentManager.observeAllComments(thingId)
         .first()
     }
+    val collaboratorsDeferred = async { collectCollaborators(thingId) }
 
     val thing = requireNotNull(thingDeferred.await())
     val allLogs = logsDeferred.await()
@@ -205,7 +219,38 @@ class LogbookExportAggregator(
       exporterUid = currentUserUid()?.takeIf { it.isNotBlank() },
       comments = commentsForExportedParents,
       dataLogs = dataLogsInRange,
+      collaborators = collaboratorsDeferred.await(),
     )
+  }
+
+  private suspend fun collectCollaborators(thingId: ThingId): List<ExportCollaborator> {
+    val state = try {
+      withTimeoutOrNull(shareRosterTimeoutMs) {
+        sharingManager.observeShareState(thingId)
+          .first()
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      null
+    }
+    if (state == null || state.accessDenied || state.members.size <= 1) {
+      return emptyList()
+    }
+    return state.members
+      .sortedWith(
+        compareByDescending<ShareMember> { it.isHost }
+          .thenBy { if (it.role == ShareRole.OWNER) 0 else 1 }
+          .thenBy { it.displayName.lowercase() }
+      )
+      .map { member ->
+        ExportCollaborator(
+          displayName = member.displayName.trim()
+            .ifBlank { "Unnamed" },
+          role = member.role,
+          isHost = member.isHost,
+        )
+      }
   }
 
   private fun ExportDateRange.includes(timestamp: WireInstant?): Boolean {
@@ -248,4 +293,8 @@ class LogbookExportAggregator(
   private fun Squawk.isClosed(): Boolean =
     addressed_by_log_id.isNotBlank() ||
       dismiss_reason != SquawkDismissReason.SQUAWK_DISMISS_REASON_UNKNOWN
+
+  private companion object {
+    private const val SHARE_ROSTER_TIMEOUT_MS = 2_000L
+  }
 }

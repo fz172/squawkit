@@ -21,6 +21,7 @@ import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
+import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Thing
 import dev.gitlive.firebase.auth.FirebaseAuth
@@ -64,12 +65,15 @@ class ExportSelectionRowTest {
   private fun viewModel(
     exportManager: ExportManager = mockk(relaxed = true),
     dataLogsByThingId: Map<ThingId, List<DataLog>> = emptyMap(),
+    logsByThingId: Map<ThingId, List<MaintenanceLog>> = emptyMap(),
   ): ExportViewModel =
     ExportViewModel(
       exportManager = exportManager,
       fleetManager = mockk<FleetManager> { every { observeFleetDashboard() } returns fleet },
       logsManager = mockk<MaintenanceLogManager> {
-        every { observeLogs(any<ThingId>()) } returns flowOf(emptyList())
+        every { observeLogs(any<ThingId>()) } answers {
+          flowOf(logsByThingId[firstArg()] ?: emptyList())
+        }
       },
       taskDataManager = mockk<TaskDataManager> {
         every { observeTasks(any<ThingId>()) } returns flowOf(emptyList())
@@ -98,12 +102,14 @@ class ExportSelectionRowTest {
 
   private fun entry(
     thing: Thing,
-    template: dev.fanfly.wingslog.thing.ThingTemplate
+    template: dev.fanfly.wingslog.thing.ThingTemplate,
+    shared: Boolean = false,
+    role: ShareRole = ShareRole.SHARE_ROLE_OWNER,
   ) =
     FleetEntry(
       thing = ThingInflater.inflate(thing, template),
-      shared = false,
-      role = ShareRole.SHARE_ROLE_OWNER,
+      shared = shared,
+      role = role,
     )
 
   @Test
@@ -255,6 +261,83 @@ class ExportSelectionRowTest {
       val deselected = vm.state.value as ExportUiState.Configuring
       assertThat(deselected.selectedDataLogCount).isEqualTo(0)
       assertThat(deselected.selectedRawDataLogSizeBytes).isEqualTo(0L)
+    }
+
+  @Test
+  fun `shared owner is exportable and selected while shared technician is visible but ineligible`() =
+    runTest(dispatcher) {
+      val ownId = ThingId("own-1")
+      val coOwnerId = ThingId("co-1")
+      val techId = ThingId("tech-1")
+      val ownEntry = entry(Thing(id = "own-1", name = "My Hangar"), CanonicalTemplates.HOME)
+      val coOwnerEntry = entry(
+        Thing(id = "co-1", name = "Partner Skyhawk"),
+        CanonicalTemplates.HOME,
+        shared = true,
+        role = ShareRole.SHARE_ROLE_OWNER,
+      )
+      val techEntry = entry(
+        Thing(id = "tech-1", name = "Client Baron"),
+        CanonicalTemplates.HOME,
+        shared = true,
+        role = ShareRole.SHARE_ROLE_TECHNICIAN,
+      )
+      fleet.value = listOf(ownEntry, coOwnerEntry, techEntry)
+
+      val requestSlot = slot<ExportRequest>()
+      val exportManager = mockk<ExportManager>(relaxed = true) {
+        every { exportLogs(capture(requestSlot)) } returns flowOf()
+      }
+      val vm = viewModel(
+        exportManager = exportManager,
+        logsByThingId = mapOf(
+          ownId to listOf(MaintenanceLog(id = "l-own")),
+          coOwnerId to listOf(MaintenanceLog(id = "l-co-1"), MaintenanceLog(id = "l-co-2")),
+          techId to listOf(
+            MaintenanceLog(id = "l-t-1"),
+            MaintenanceLog(id = "l-t-2"),
+            MaintenanceLog(id = "l-t-3"),
+          ),
+        ),
+      )
+      advanceUntilIdle()
+
+      val initial = vm.state.value as ExportUiState.Configuring
+      assertThat(initial.things.map { Triple(it.thingId, it.isShared, it.canExport) })
+        .containsExactly(
+          Triple(ownId, false, true),
+          Triple(coOwnerId, true, true),
+          Triple(techId, true, false),
+        )
+        .inOrder()
+      assertThat(initial.selectedThingIds).containsExactly(ownId, coOwnerId)
+      // Tech logs (3) must NOT be counted in estimatedLogCount.
+      assertThat(initial.estimatedLogCount).isEqualTo(3)
+
+      // Toggling or calling Select All cannot select the technician Thing.
+      vm.onToggleThing(techId)
+      assertThat((vm.state.value as ExportUiState.Configuring).selectedThingIds)
+        .containsExactly(ownId, coOwnerId)
+      vm.onClearAll()
+      vm.onSelectAll()
+      assertThat((vm.state.value as ExportUiState.Configuring).selectedThingIds)
+        .containsExactly(ownId, coOwnerId)
+
+      vm.onExport()
+      advanceUntilIdle()
+      assertThat(requestSlot.captured.thingIds).containsExactly(ownId, coOwnerId)
+
+      // Demoting co-owner to technician drops it from selectedThingIds and estimates.
+      vm.onDone()
+      fleet.value = listOf(
+        ownEntry,
+        coOwnerEntry.copy(role = ShareRole.SHARE_ROLE_TECHNICIAN),
+        techEntry,
+      )
+      advanceUntilIdle()
+      val demoted = vm.state.value as ExportUiState.Configuring
+      assertThat(demoted.selectedThingIds).containsExactly(ownId)
+      assertThat(demoted.estimatedLogCount).isEqualTo(1)
     }
 
 }

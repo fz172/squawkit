@@ -22,4 +22,8 @@ data class ThingSelectionRow(
   val iconKey: String = "",
   val dataLogCount: Int = 0,
   val rawDataLogSizeBytes: Long = 0L,
+  /** True when shared into the user's fleet from another account (#1480). */
+  val isShared: Boolean = false,
+  /** Owners (host or co-owner) can export; technicians see the row as ineligible (#1480). */
+  val canExport: Boolean = true,
 )
