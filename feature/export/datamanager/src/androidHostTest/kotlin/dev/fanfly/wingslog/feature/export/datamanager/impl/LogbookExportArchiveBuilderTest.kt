@@ -25,6 +25,8 @@ import dev.fanfly.wingslog.task.TaskSourceKind
 import dev.fanfly.wingslog.task.TimeRule
 import dev.fanfly.wingslog.thing.Attachment
 import dev.fanfly.wingslog.thing.AttachmentType
+import dev.fanfly.wingslog.thing.CertificateType
+import dev.fanfly.wingslog.thing.Certification
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
@@ -33,6 +35,7 @@ import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.SquawkDismissReason
+import dev.fanfly.wingslog.thing.Technician
 import dev.fanfly.wingslog.thing.Thing
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
@@ -1987,6 +1990,117 @@ class LogbookExportArchiveBuilderTest {
     assertThat(pdfText).contains("(2026-02-15)")
     assertThat(pdfText).contains("Addressed By")
   }
+
+  @Test
+  fun buildEntries_exportsTechnicianDerivedRolesAndAccountProvenanceWithoutLeakingUids() =
+    runTest {
+      val selfTech = Technician(
+        id = "tech-self",
+        name = "Jordan Lee",
+        source_uid = "uid-owner-secret",
+        certifications = listOf(
+          Certification(type = "faa_amt", number = "AP-100"),
+          Certification(type = "faa_repairman", number = "RP-200"),
+          Certification(type = "ase", number = "ASE-300"),
+        ),
+      )
+      val linkedLegacyTech = Technician(
+        id = "tech-linked",
+        name = "Taylor Brooks",
+        source_uid = "uid-member-secret",
+        certificate_type = CertificateType.CERTIFICATE_TYPE_AMT,
+        cert_number = "AP-888",
+      )
+      val manualCustomTech = Technician(
+        id = "tech-manual",
+        name = "Valley Aviation",
+        certifications = listOf(Certification(label = "Shop Lead", number = "SL-1")),
+      )
+      val bundle = thingBundle(logs = emptyList()).copy(
+        techniciansById = mapOf(
+          selfTech.id to selfTech,
+          linkedLegacyTech.id to linkedLegacyTech,
+          manualCustomTech.id to manualCustomTech,
+        ),
+        selfTechnicianId = "tech-self",
+        exporterUid = "uid-owner-secret",
+      )
+
+      val builder = LogbookExportArchiveBuilder(
+        templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+        appVersion = "SquawkIt 1.0.260520.2 (366)",
+      )
+      val entries = builder.buildEntries(
+        request = ExportRequest(
+          thingIds = listOf(ThingId(bundle.thing.id)),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        bundles = listOf(bundle),
+        attachmentManifests = emptyMap(),
+        generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+        timeZone = TimeZone.UTC,
+      ).associateBy { it.path }
+
+      val techCsv =
+        requireNotNull(entries["$thingFolder/csv/20_Technicians.csv"]?.bytes?.decodeToString())
+      val workbookText = readZipEntries(
+        requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+      ).values.joinToString("\n")
+      val pdfText =
+        requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+      assertThat(techCsv.lineSequence().first())
+        .isEqualTo("Name,Cert Type,Cert #,Cert Expiration,Roles,Profile")
+      assertThat(techCsv).contains("\"Airplane, Automotive\",Account (Self)")
+      assertThat(techCsv).contains("Taylor Brooks,A&P Mechanic,AP-888,Never expires,Airplane,Linked account")
+      assertThat(techCsv).contains("Valley Aviation,Shop Lead,SL-1,,,Manual")
+      assertThat(techCsv).doesNotContain("uid-owner-secret")
+      assertThat(techCsv).doesNotContain("uid-member-secret")
+
+      assertThat(workbookText).contains("Roles")
+      assertThat(workbookText).contains("Profile")
+      assertThat(workbookText).contains("Account (Self)")
+      assertThat(workbookText).contains("Linked account")
+      assertThat(workbookText).doesNotContain("uid-owner-secret")
+      assertThat(workbookText).doesNotContain("uid-member-secret")
+
+      val techPdfSection = pdfText.substringAfter("(Technicians) Tj")
+      assertThat(techPdfSection).contains("(Roles)")
+      assertThat(techPdfSection).contains("(Profile)")
+      assertThat(techPdfSection).contains("(Airplane, Automotive)")
+      assertThat(techPdfSection).contains("(Account \\(Self\\))")
+      assertThat(techPdfSection).contains("(Linked account)")
+      assertThat(techPdfSection).contains("(Manual)")
+      assertThat(pdfText).doesNotContain("uid-owner-secret")
+      assertThat(pdfText).doesNotContain("uid-member-secret")
+
+      // All-manual uncertified roster omits Roles and Profile columns and rows cleanly.
+      val plainManual = Technician(id = "tech-plain", name = "Solo Shop")
+      val plainBundle = thingBundle(logs = emptyList()).copy(
+        techniciansById = mapOf(plainManual.id to plainManual),
+      )
+      val plainEntries = builder.buildEntries(
+        request = ExportRequest(
+          thingIds = listOf(ThingId(plainBundle.thing.id)),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        bundles = listOf(plainBundle),
+        attachmentManifests = emptyMap(),
+        generatedAt = LocalDateTime(2026, 5, 20, 10, 0),
+        timeZone = TimeZone.UTC,
+      ).associateBy { it.path }
+      val plainTechCsv =
+        requireNotNull(plainEntries["$thingFolder/csv/20_Technicians.csv"]?.bytes?.decodeToString())
+      val plainPdf =
+        requireNotNull(plainEntries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+      assertThat(plainTechCsv.trimEnd().lines())
+        .containsExactly("Name,Cert Type,Cert #,Cert Expiration", "Solo Shop,,,")
+        .inOrder()
+      assertThat(plainPdf).doesNotContain("(Roles)")
+      assertThat(plainPdf).doesNotContain("(Profile)")
+    }
 
   private fun thingBundle(
     logs: List<MaintenanceLog>,

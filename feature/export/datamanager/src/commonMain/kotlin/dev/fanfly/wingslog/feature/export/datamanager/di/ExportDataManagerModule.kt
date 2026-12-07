@@ -39,13 +39,14 @@ val exportDataManagerModule = module {
   }
   single {
     LogbookExportAggregator(
-      get<FleetManager>(),
-      get<MaintenanceLogManager>(),
-      get<TaskDataManager>(),
-      get<TaskDueManager>(),
-      get<SquawkManager>(),
-      get<TechnicianManager>(),
-      get<DataLogManager>(),
+      fleetManager = get<FleetManager>(),
+      logsManager = get<MaintenanceLogManager>(),
+      tasksManager = get<TaskDataManager>(),
+      taskDueManager = get<TaskDueManager>(),
+      squawkManager = get<SquawkManager>(),
+      technicianManager = get<TechnicianManager>(),
+      dataLogManager = get<DataLogManager>(),
+      currentUserUid = { get<FirebaseAuth>().currentUser?.uid },
     )
   }
   single {

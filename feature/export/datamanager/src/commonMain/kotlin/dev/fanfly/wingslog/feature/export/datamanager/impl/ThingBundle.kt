@@ -30,4 +30,8 @@ data class ThingBundle(
   val currentReadings: List<CurrentReading> = emptyList(),
   /** Full log index across all history so squawk action dates and addressing-log references resolve across date windows (#1476). */
   val logsById: Map<String, MaintenanceLog> = logs.associateBy { it.id },
+  /** The exporting account's self-technician id, if known (#1477). */
+  val selfTechnicianId: String? = null,
+  /** The exporting account's Firebase uid, if signed in (#1477). */
+  val exporterUid: String? = null,
 )

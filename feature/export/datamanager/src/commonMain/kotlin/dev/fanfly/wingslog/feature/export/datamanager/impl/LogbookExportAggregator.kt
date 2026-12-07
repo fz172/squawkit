@@ -23,6 +23,7 @@ import dev.fanfly.wingslog.thing.Technician
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -44,6 +45,7 @@ class LogbookExportAggregator(
   private val dataLogManager: DataLogManager,
   private val clock: Clock = Clock.System,
   private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
+  private val currentUserUid: () -> String? = { null },
 ) {
   /**
    * Collects thing, logs, tasks, squawks, and technician data for [thingId].
@@ -79,6 +81,11 @@ class LogbookExportAggregator(
     val dataLogsDeferred = async {
       dataLogManager.observe(thingId)
         .first()
+    }
+    val selfTechnicianIdDeferred = async {
+      technicianManager.observeSelfId()
+        .firstOrNull()
+        ?.value
     }
 
     val thing = requireNotNull(thingDeferred.await())
@@ -165,6 +172,8 @@ class LogbookExportAggregator(
       manualReadings = manualReadings,
       currentReadings = currentReadings,
       logsById = allLogsById,
+      selfTechnicianId = selfTechnicianIdDeferred.await(),
+      exporterUid = currentUserUid()?.takeIf { it.isNotBlank() },
     )
   }
 

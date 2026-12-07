@@ -19,6 +19,7 @@ import dev.fanfly.wingslog.core.template.childInSlot
 import dev.fanfly.wingslog.core.template.childrenInSlot
 import dev.fanfly.wingslog.core.template.currentReadingStates
 import dev.fanfly.wingslog.core.template.customSpecs
+import dev.fanfly.wingslog.core.template.derivedRoles
 import dev.fanfly.wingslog.core.template.displayLabel
 import dev.fanfly.wingslog.core.template.displaySubtitle
 import dev.fanfly.wingslog.core.template.forKey
@@ -1183,26 +1184,36 @@ class LogbookExportArchiveBuilder(
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
+      val technicians = bundle.techniciansById.values.sortedBy { it.name }
       val showCertifications = bundle.shouldShowCertifications()
+      val showRoles = technicians.any { it.derivedRolesLabel().isNotEmpty() }
+      val showProfile = technicians.any { it.hasAccountProvenance(bundle) }
       add(
-        if (showCertifications) listOf("Name", "Cert Type", "Cert #", "Cert Expiration")
-        else listOf("Name")
-      )
-      bundle.techniciansById.values.sortedBy { it.name }
-        .forEach { technician ->
-          add(
-            if (showCertifications) {
-              listOf(
-                technician.name,
-                technician.certTypeLabel(),
-                technician.certNumbers(),
-                technician.certExpirations(timeZone),
-              )
-            } else {
-              listOf(technician.name)
-            }
-          )
+        buildList {
+          add("Name")
+          if (showCertifications) {
+            add("Cert Type")
+            add("Cert #")
+            add("Cert Expiration")
+          }
+          if (showRoles) add("Roles")
+          if (showProfile) add("Profile")
         }
+      )
+      technicians.forEach { technician ->
+        add(
+          buildList {
+            add(technician.name)
+            if (showCertifications) {
+              add(technician.certTypeLabel())
+              add(technician.certNumbers())
+              add(technician.certExpirations(timeZone))
+            }
+            if (showRoles) add(technician.derivedRolesLabel())
+            if (showProfile) add(technician.provenanceLabel(bundle))
+          }
+        )
+      }
     }
 
   private fun readme(
@@ -1616,21 +1627,28 @@ class LogbookExportArchiveBuilder(
         if (componentCards.isNotEmpty()) {
           add(PdfSummarySection(title = "Components", cards = componentCards))
         }
-        val technicianCards = export.bundle.techniciansById.values
-          .sortedBy { it.name }
-          .map { technician ->
-            PdfSummaryCard(
-              title = technician.name.ifBlank { "Technician" },
-              rows = listOf(
-                PdfSummaryRow("Cert Type", technician.certTypeLabel()),
-                PdfSummaryRow("Cert #", technician.certNumbers()),
+        val technicians = export.bundle.techniciansById.values.sortedBy { it.name }
+        val showProfile = technicians.any { it.hasAccountProvenance(export.bundle) }
+        val technicianCards = technicians.map { technician ->
+          val roles = technician.derivedRolesLabel()
+          PdfSummaryCard(
+            title = technician.name.ifBlank { "Technician" },
+            rows = buildList {
+              add(PdfSummaryRow("Cert Type", technician.certTypeLabel()))
+              add(PdfSummaryRow("Cert #", technician.certNumbers()))
+              add(
                 PdfSummaryRow(
                   "Cert Expiration",
-                  technician.certExpirations(timeZone)
-                ),
-              ),
-            )
-          }
+                  technician.certExpirations(timeZone),
+                )
+              )
+              if (roles.isNotBlank()) add(PdfSummaryRow("Roles", roles))
+              if (showProfile) {
+                add(PdfSummaryRow("Profile", technician.provenanceLabel(export.bundle)))
+              }
+            },
+          )
+        }
         if (technicianCards.isNotEmpty()) {
           add(PdfSummarySection(title = "Technicians", cards = technicianCards))
         }
@@ -1796,24 +1814,32 @@ class LogbookExportArchiveBuilder(
         // The credentials are the person's, not the Thing's, so they belong in every layout — a
         // household electrician has a license number for the same reason an A&P does (#684). Rows
         // for credentials nobody recorded are dropped rather than exported blank.
-        val technicianCards = bundle.techniciansById.values
-          .sortedBy { it.name }
-          .map { technician ->
-            PdfSummaryCard(
-              title = technician.name.ifBlank { "Unnamed" },
-              rows = listOfNotNull(
-                technician.certTypeLabel()
-                  .takeIf { it.isNotBlank() }
-                  ?.let { PdfSummaryRow("Certifications", it) },
-                technician.certNumbers()
-                  .takeIf { it.isNotBlank() }
-                  ?.let { PdfSummaryRow("Numbers", it) },
-                technician.certExpirations(timeZone)
-                  .takeIf { it.isNotBlank() }
-                  ?.let { PdfSummaryRow("Expiration", it) },
-              ),
-            )
-          }
+        val technicians = bundle.techniciansById.values.sortedBy { it.name }
+        val showProfile = technicians.any { it.hasAccountProvenance(bundle) }
+        val technicianCards = technicians.map { technician ->
+          val roles = technician.derivedRolesLabel()
+          PdfSummaryCard(
+            title = technician.name.ifBlank { "Unnamed" },
+            rows = listOfNotNull(
+              technician.certTypeLabel()
+                .takeIf { it.isNotBlank() }
+                ?.let { PdfSummaryRow("Certifications", it) },
+              technician.certNumbers()
+                .takeIf { it.isNotBlank() }
+                ?.let { PdfSummaryRow("Numbers", it) },
+              technician.certExpirations(timeZone)
+                .takeIf { it.isNotBlank() }
+                ?.let { PdfSummaryRow("Expiration", it) },
+              roles.takeIf { it.isNotBlank() }
+                ?.let { PdfSummaryRow("Roles", it) },
+              if (showProfile) {
+                PdfSummaryRow("Profile", technician.provenanceLabel(bundle))
+              } else {
+                null
+              },
+            ),
+          )
+        }
         if (technicianCards.isNotEmpty()) {
           add(
             PdfSummarySection(
@@ -2533,6 +2559,23 @@ class LogbookExportArchiveBuilder(
       }
     }
       .orEmpty()
+
+  private fun Technician.derivedRolesLabel(): String =
+    derivedRoles(knownCertifications).joinToString(", ")
+
+  private fun Technician.isSelfAccount(bundle: ThingBundle): Boolean =
+    (bundle.selfTechnicianId != null && id == bundle.selfTechnicianId) ||
+      (source_uid.isNotBlank() && bundle.exporterUid != null && source_uid == bundle.exporterUid)
+
+  private fun Technician.hasAccountProvenance(bundle: ThingBundle): Boolean =
+    source_uid.isNotBlank() || isSelfAccount(bundle)
+
+  private fun Technician.provenanceLabel(bundle: ThingBundle): String =
+    when {
+      isSelfAccount(bundle) -> "Account (Self)"
+      source_uid.isNotBlank() -> "Linked account"
+      else -> "Manual"
+    }
 
   private fun Technician.certificationCells(cell: (Certification) -> String): String =
     resolvedCertifications().joinToString(CERT_SEPARATOR, transform = cell)
