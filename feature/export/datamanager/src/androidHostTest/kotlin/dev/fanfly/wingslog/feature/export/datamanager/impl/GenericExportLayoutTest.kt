@@ -10,11 +10,14 @@ import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.ComplianceType
 import dev.fanfly.wingslog.task.InspectionRule
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.MeterRule
+import dev.fanfly.wingslog.thing.Attachment
+import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Capabilities
 import dev.fanfly.wingslog.thing.Certification
 import dev.fanfly.wingslog.thing.Component
@@ -1067,7 +1070,8 @@ class GenericExportLayoutTest {
 
       assertThat(carServicesCsv.lineSequence().first()).isEqualTo(
         "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
-          "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes,Service Details"
+          "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes,Service Details," +
+          "Attachments"
       )
       assertThat(carServicesCsv).contains("Safety recall")
       assertThat(carServicesCsv).contains("Technical Service Bulletin")
@@ -1097,7 +1101,7 @@ class GenericExportLayoutTest {
         boatEntries.entries.first { it.key.endsWith("01_Service_Records.csv") }.value
       assertThat(boatServicesCsv.lineSequence().first()).isEqualTo(
         "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
-          "Next Due - Meter,One-Time,Notes"
+          "Next Due - Meter,One-Time,Notes,Attachments"
       )
       assertThat(boatIssuesCsv).contains(",DIW,")
       assertThat(boatIssuesCsv).doesNotContain(",AOG,")
@@ -1122,7 +1126,7 @@ class GenericExportLayoutTest {
         bikeEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
       assertThat(bikeServicesCsv.lineSequence().first()).isEqualTo(
         "Title,Schedule,Last Complied - Date,Last Complied - Meter,Next Due - Date," +
-          "Next Due - Meter,One-Time,Notes"
+          "Next Due - Meter,One-Time,Notes,Attachments"
       )
       assertThat(bikeRecordsCsv).doesNotContain("Cert Type")
       assertThat(bikePeopleCsv.trimEnd().lines()).containsExactly("Name", "Sam").inOrder()
@@ -1143,7 +1147,7 @@ class GenericExportLayoutTest {
       val homeLogsCsv =
         homeEntries.entries.first { it.key.endsWith("01_Work_Logs.csv") }.value
       assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes"
+        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
       )
       assertThat(homeIssuesCsv).contains(",Urgent,")
       assertThat(homeIssuesCsv).doesNotContain(",AOG,")
@@ -1167,7 +1171,7 @@ class GenericExportLayoutTest {
       val customIssuesCsv =
         customEntries.entries.first { it.key.endsWith("11_Issues.csv") }.value
       assertThat(customTasksCsv.lineSequence().first()).isEqualTo(
-        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes"
+        "Title,Schedule,Last Complied - Date,Next Due - Date,One-Time,Notes,Attachments"
       )
       assertThat(customLogsCsv).doesNotContain("Cert Type")
       assertThat(customPeopleCsv.trimEnd().lines()).containsExactly("Name", "Pat").inOrder()
@@ -1266,7 +1270,7 @@ class GenericExportLayoutTest {
       assertThat(homeTasksCsv.lineSequence().first()).isEqualTo(
         "Title,Type,Reference #,Authority,Schedule,Last Complied - Date," +
           "Last Complied - Meter,Next Due - Date,Next Due - Meter,One-Time,Notes," +
-          "Maintenance Task Details"
+          "Maintenance Task Details,Attachments"
       )
       assertThat(homeTasksCsv).contains("Mandatory")
       assertThat(homeTasksCsv).contains("REC-42")
@@ -1499,6 +1503,123 @@ class GenericExportLayoutTest {
     assertThat(pdfOnlyReadme).doesNotContain("XLSX")
     assertThat(pdfOnlyReadme).doesNotContain(".xlsx")
     assertThat(pdfOnlyReadme).doesNotContain("sheets.google.com")
+  }
+
+  @Test
+  fun genericServicesAndIssuesExportAttachmentsAndOpenPageAcrossCsvXlsxAndPdf() = runTest {
+    val fileReceipt = Attachment(
+      id = "rec111",
+      name = "Receipt.jpg",
+      type = AttachmentType.ATTACHMENT_TYPE_IMAGE,
+      open_page = 0,
+    )
+    val manualPdf = Attachment(
+      id = "man222",
+      name = "Owner_Manual.pdf",
+      type = AttachmentType.ATTACHMENT_TYPE_PDF,
+      open_page = 118,
+    )
+    val recallLink = Attachment(
+      id = "lnk333",
+      name = "NHTSA Recall",
+      type = AttachmentType.ATTACHMENT_TYPE_LINK,
+      url = "https://nhtsa.gov/recall/123",
+    )
+    val dataLog = Attachment(
+      id = "dlg444",
+      name = "OBD Trace",
+      type = AttachmentType.ATTACHMENT_TYPE_DATA_LOG,
+      data_log_id = DataLogId("dl-car-1"),
+    )
+
+    val vehicle = car()
+    val bundle = ThingBundle(
+      thing = ThingInflater.inflate(vehicle, CanonicalTemplates.AUTOMOTIVE),
+      logs = listOf(
+        MaintenanceLog(
+          id = "car-log-att",
+          work_description = "Brake flush",
+          attachments = listOf(fileReceipt, dataLog),
+        )
+      ),
+      tasks = listOf(
+        MaintenanceTask(
+          id = "car-task-att",
+          title = "Brake Pad Inspection",
+          attachments = listOf(manualPdf, recallLink),
+        )
+      ),
+      dueByTaskId = emptyMap(),
+      lastCompliedByTaskId = emptyMap(),
+      squawks = listOf(
+        Squawk(
+          id = "car-sq-att",
+          title = "Front rotor vibration",
+          attachments = listOf(fileReceipt, recallLink),
+        )
+      ),
+      tasksById = emptyMap(),
+      squawksById = emptyMap(),
+      techniciansById = emptyMap(),
+      dataLogDurationsById = mapOf("dl-car-1" to 420),
+    )
+    val manifest = AttachmentExportManifest(
+      byAttachmentId = mapOf(
+        fileReceipt.id to AttachmentExportPayload(
+          attachmentId = fileReceipt.id,
+          relativePath = "attachments/rec1_Receipt.jpg",
+          bytes = "jpg".encodeToByteArray(),
+        ),
+        manualPdf.id to AttachmentExportPayload(
+          attachmentId = manualPdf.id,
+          relativePath = "attachments/man2_Owner_Manual.pdf",
+          bytes = "pdf".encodeToByteArray(),
+        ),
+      ),
+      notes = emptyList(),
+    )
+
+    val built = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (364)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(vehicle.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+      ),
+      bundles = listOf(bundle),
+      attachmentManifests = mapOf(vehicle.id to manifest),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val logsCsv = built.entries.first { it.key.endsWith("01_Service_Records.csv") }.value.bytes.decodeToString()
+    val servicesCsv = built.entries.first { it.key.endsWith("10_Services.csv") }.value.bytes.decodeToString()
+    val issuesCsv = built.entries.first { it.key.endsWith("11_Issues.csv") }.value.bytes.decodeToString()
+    val workbookText = readZipEntries(
+      built.entries.first { it.key.endsWith(".xlsx") }.value.bytes
+    ).values.joinToString("\n")
+    val pdfText = built.entries.first { it.key.endsWith(".pdf") }.value.bytes.decodeToString()
+
+    assertThat(logsCsv).contains("Receipt.jpg -> attachments/rec1_Receipt.jpg")
+    assertThat(logsCsv).contains("OBD Trace (data log, 7m 00s)")
+    assertThat(logsCsv).doesNotContain("(p. 0)")
+
+    assertThat(servicesCsv.lineSequence().first()).endsWith(",Attachments")
+    assertThat(servicesCsv).contains("Owner_Manual.pdf (p. 118) -> attachments/man2_Owner_Manual.pdf")
+    assertThat(servicesCsv).contains("NHTSA Recall -> https://nhtsa.gov/recall/123")
+
+    assertThat(issuesCsv.lineSequence().first()).endsWith(",Attachments")
+    assertThat(issuesCsv).contains("Receipt.jpg -> attachments/rec1_Receipt.jpg")
+    assertThat(issuesCsv).contains("NHTSA Recall -> https://nhtsa.gov/recall/123")
+
+    assertThat(workbookText).contains("Owner_Manual.pdf (p. 118) -&gt; attachments/man2_Owner_Manual.pdf")
+    assertThat(workbookText).contains("NHTSA Recall -&gt; https://nhtsa.gov/recall/123")
+
+    assertThat(pdfText).contains("Owner_Manual.pdf \\(p.")
+    assertThat(pdfText).contains("118\\) ->")
+    assertThat(pdfText).contains("https://nhtsa.gov/recall/123")
   }
 
 }

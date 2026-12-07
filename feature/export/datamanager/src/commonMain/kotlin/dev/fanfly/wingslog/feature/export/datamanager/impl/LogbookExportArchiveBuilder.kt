@@ -323,14 +323,14 @@ class LogbookExportArchiveBuilder(
           LogbookExportTable(
             csvPath = "10_Tasks.csv",
             sheetName = "10 Tasks",
-            rows = complianceRows(bundle, timeZone),
+            rows = complianceRows(bundle, attachments, timeZone),
           )
         )
         add(
           LogbookExportTable(
             csvPath = "11_Squawks.csv",
             sheetName = "11 Squawks",
-            rows = squawkRows(bundle, timeZone),
+            rows = squawkRows(bundle, attachments, timeZone),
           )
         )
         add(
@@ -907,6 +907,7 @@ class LogbookExportArchiveBuilder(
 
   private fun complianceRows(
     bundle: ThingBundle,
+    attachments: AttachmentExportManifest,
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
@@ -952,6 +953,7 @@ class LogbookExportArchiveBuilder(
           add("One-Time")
           add("Notes")
           if (showDetails) add(detailsHeader)
+          add("Attachments")
         }
       )
       bundle.tasks.forEach { task ->
@@ -985,6 +987,7 @@ class LogbookExportArchiveBuilder(
             add(if (task.is_one_time) "Yes" else "No")
             add(task.notes)
             if (showDetails) add(task.compliance_details)
+            add(task.attachments.attachmentCell(attachments, bundle))
           }
         )
       }
@@ -992,6 +995,7 @@ class LogbookExportArchiveBuilder(
 
   private fun squawkRows(
     bundle: ThingBundle,
+    attachments: AttachmentExportManifest,
     timeZone: TimeZone
   ): List<List<String>> =
     buildList {
@@ -1011,6 +1015,7 @@ class LogbookExportArchiveBuilder(
           "Priority",
           "Status",
           "Action Date",
+          "Attachments",
         )
       )
       bundle.squawks.forEach { squawk ->
@@ -1022,6 +1027,7 @@ class LogbookExportArchiveBuilder(
             squawk.priority.label(lexicon),
             squawk.statusLabel(),
             squawk.actionDate(bundle, timeZone),
+            squawk.attachments.attachmentCell(attachments, bundle),
           )
         )
       }
@@ -1780,14 +1786,14 @@ class LogbookExportArchiveBuilder(
         LogbookExportTable(
           csvPath = "10_${taskWord.fileToken()}.csv",
           sheetName = "10 $taskWord",
-          rows = complianceRows(bundle, timeZone),
+          rows = complianceRows(bundle, attachments, timeZone),
         )
       )
       add(
         LogbookExportTable(
           csvPath = "11_${squawkWord.fileToken()}.csv",
           sheetName = "11 $squawkWord",
-          rows = squawkRows(bundle, timeZone),
+          rows = squawkRows(bundle, attachments, timeZone),
         )
       )
       add(
@@ -2135,8 +2141,9 @@ class LogbookExportArchiveBuilder(
     joinToString("\n") { attachment ->
       val name =
         attachment.name.ifBlank { attachment.id.ifBlank { "Attachment" } }
+      val pageSuffix = attachment.open_page.takeIf { it > 0 }?.let { " (p. $it)" }.orEmpty()
       if (attachment.type == AttachmentType.ATTACHMENT_TYPE_LINK) {
-        "$name -> ${attachment.url.ifBlank { attachment.download_url }}"
+        "$name$pageSuffix -> ${attachment.url.ifBlank { attachment.download_url }}"
       } else if (attachment.type == AttachmentType.ATTACHMENT_TYPE_DATA_LOG) {
         // The bytes stay with the record in V1 (data log design §9.1); name it so the row is legible.
         val duration =
@@ -2144,7 +2151,7 @@ class LogbookExportArchiveBuilder(
         if (duration != null) "$name (data log, ${formatDuration(duration)})" else "$name (data log)"
       } else {
         val payload = manifest.byAttachmentId[attachment.id]
-        if (payload != null) "$name -> ${payload.relativePath}" else "$name -> [attachment unavailable]"
+        if (payload != null) "$name$pageSuffix -> ${payload.relativePath}" else "$name$pageSuffix -> [attachment unavailable]"
       }
     }
 

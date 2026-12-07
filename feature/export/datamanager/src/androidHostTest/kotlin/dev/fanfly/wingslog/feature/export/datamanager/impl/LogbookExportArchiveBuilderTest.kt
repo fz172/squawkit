@@ -297,7 +297,7 @@ class LogbookExportArchiveBuilderTest {
     // No Component or Component Serial (#748): a squawk has never carried one — the form defaults
     // to COMPONENT_UNKNOWN and offers no way to change it — so both columns were noise on every
     // export, an aeroplane's included.
-    assertThat(squawkCsv).contains("Created,Title,Description,Priority,Status,Action Date")
+    assertThat(squawkCsv).contains("Created,Title,Description,Priority,Status,Action Date,Attachments")
     assertThat(squawkCsv).doesNotContain("Component")
     assertThat(squawkCsv).doesNotContain("Dismiss Reason")
     assertThat(squawkCsv).doesNotContain("Addressed By - Date")
@@ -1582,6 +1582,136 @@ class LogbookExportArchiveBuilderTest {
     val aircraftCardSection = legacyPdfText.substringAfter("(Aircraft)").substringBefore("(Summary)")
     assertThat(aircraftCardSection).doesNotContain("(Name)")
   }
+
+  @Test
+  fun buildEntries_exportsFileLinkDataLogAndOpenPageAttachmentsAcrossLogsTasksAndSquawks() =
+    runTest {
+      val pohFile = attachment(id = "poh111", name = "POH.pdf").copy(open_page = 12)
+      val plainPhoto = attachment(id = "pho222", name = "strut.jpg").copy(open_page = 0)
+      val missingManual = attachment(id = "mis333", name = "Manual.pdf").copy(open_page = 40)
+      val adLink = Attachment(
+        id = "lnk444",
+        name = "FAA AD",
+        type = AttachmentType.ATTACHMENT_TYPE_LINK,
+        url = "https://drs.faa.gov/ad-2024",
+        open_page = 5,
+      )
+      val plainLink = Attachment(
+        id = "lnk555",
+        name = "Bulletin",
+        type = AttachmentType.ATTACHMENT_TYPE_LINK,
+        url = "https://example.com/sb",
+      )
+      val runupDataLog = Attachment(
+        id = "dlg666",
+        name = "Runup",
+        type = AttachmentType.ATTACHMENT_TYPE_DATA_LOG,
+        data_log_id = DataLogId("dl-plane-1"),
+      )
+      val missingDurationDataLog = Attachment(
+        id = "dlg777",
+        name = "TestFlight",
+        type = AttachmentType.ATTACHMENT_TYPE_DATA_LOG,
+        data_log_id = DataLogId("dl-missing"),
+      )
+
+      val plane = airplane("plane-att", "Cessna", "172", "172001", "N12345")
+      val task = MaintenanceTask(
+        id = "task-att-1",
+        title = "Wing Spar Inspection",
+        attachments = listOf(pohFile.copy(open_page = 42), missingManual, adLink),
+      )
+      val squawk = Squawk(
+        id = "sq-att-1",
+        title = "Strut seepage",
+        attachments = listOf(plainPhoto, plainLink, runupDataLog, missingDurationDataLog),
+      )
+      val bundle = thingBundle(
+        logs = listOf(
+          MaintenanceLog(
+            id = "log-att-1",
+            component_type = ComponentType.COMPONENT_AIRFRAME,
+            work_description = "Reviewed POH and telemetry",
+            attachments = listOf(pohFile, runupDataLog),
+          )
+        ),
+        squawks = listOf(squawk),
+        thing = plane,
+        dataLogDurationsById = mapOf("dl-plane-1" to 4320),
+      ).copy(
+        tasks = listOf(task),
+        tasksById = mapOf(task.id to task),
+      )
+      val manifest = AttachmentExportManifest(
+        byAttachmentId = mapOf(
+          pohFile.id to AttachmentExportPayload(
+            attachmentId = pohFile.id,
+            relativePath = "attachments/poh1_POH.pdf",
+            bytes = "poh".encodeToByteArray(),
+          ),
+          plainPhoto.id to AttachmentExportPayload(
+            attachmentId = plainPhoto.id,
+            relativePath = "attachments/pho2_strut.jpg",
+            bytes = "img".encodeToByteArray(),
+          ),
+        ),
+        notes = listOf("Attachment mis333 could not be downloaded."),
+      )
+
+      val entries = LogbookExportArchiveBuilder(
+        templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+        appVersion = "SquawkIt 1.0 (364)",
+      ).buildEntries(
+        request = ExportRequest(
+          thingIds = listOf(ThingId(bundle.thing.id)),
+          dateRange = ExportDateRange.AllTime,
+          includeOpenSquawks = true,
+        ),
+        bundles = listOf(bundle),
+        attachmentManifests = mapOf(bundle.thing.id to manifest),
+        generatedAt = LocalDateTime(2026, 5, 20, 9, 30),
+        timeZone = TimeZone.UTC,
+      ).associateBy { it.path }
+
+      val airframeCsv =
+        requireNotNull(entries["$thingFolder/csv/01_Airframe.csv"]?.bytes?.decodeToString())
+      val tasksCsv =
+        requireNotNull(entries["$thingFolder/csv/10_Tasks.csv"]?.bytes?.decodeToString())
+      val squawksCsv =
+        requireNotNull(entries["$thingFolder/csv/11_Squawks.csv"]?.bytes?.decodeToString())
+      val workbookText = readZipEntries(
+        requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+      ).values.joinToString("\n")
+      val pdfText =
+        requireNotNull(entries["$thingFolder/N12345_Cessna_172.pdf"]?.bytes?.decodeToString())
+
+      assertThat(airframeCsv).contains("POH.pdf (p. 12) -> attachments/poh1_POH.pdf")
+      assertThat(airframeCsv).contains("Runup (data log, 1h 12m)")
+
+      assertThat(tasksCsv.lineSequence().first()).endsWith(",Attachments")
+      assertThat(tasksCsv).contains("POH.pdf (p. 42) -> attachments/poh1_POH.pdf")
+      assertThat(tasksCsv).contains("Manual.pdf (p. 40) -> [attachment unavailable]")
+      assertThat(tasksCsv).contains("FAA AD (p. 5) -> https://drs.faa.gov/ad-2024")
+
+      assertThat(squawksCsv.lineSequence().first()).isEqualTo(
+        "Created,Title,Description,Priority,Status,Action Date,Attachments"
+      )
+      assertThat(squawksCsv).contains("strut.jpg -> attachments/pho2_strut.jpg")
+      assertThat(squawksCsv).doesNotContain("(p. 0)")
+      assertThat(squawksCsv).contains("Bulletin -> https://example.com/sb")
+      assertThat(squawksCsv).contains("Runup (data log, 1h 12m)")
+      assertThat(squawksCsv).contains("TestFlight (data log)")
+
+      assertThat(workbookText).contains("POH.pdf (p. 42) -&gt; attachments/poh1_POH.pdf")
+      assertThat(workbookText).contains("Manual.pdf (p. 40) -&gt; [attachment unavailable]")
+      assertThat(workbookText).contains("Bulletin -&gt; https://example.com/sb")
+
+      assertThat(pdfText).contains("POH.pdf \\(p. 42\\)")
+      assertThat(pdfText).contains("Manual.pdf \\(p. 40\\)")
+      assertThat(pdfText).contains("FAA AD \\(p. 5\\)")
+      assertThat(pdfText).contains("https://example.com/sb")
+      assertThat(pdfText).doesNotContain("\\(p. 0\\)")
+    }
 
   private fun thingBundle(
     logs: List<MaintenanceLog>,

@@ -651,10 +651,10 @@ internal fun pdfColumnWeight(header: String): Float =
     "Inspections" -> 1.55f
     "Status" -> 1.5f
     "Squawks Addressed" -> 1.35f
-    "Technician", "Mechanic", "Person" -> 1.25f
+    "Technician", "Mechanic", "Person", "One-Time" -> 1.25f
     "Reference #", "Reference Numbers" -> 1.15f
     "Component", "Component Serial", "Type",
-    "Action Date", "Last Complied - Date", "Next Due - Date", "One-Time" -> 1.1f
+    "Action Date", "Last Complied - Date", "Next Due - Date" -> 1.1f
 
     "Last Complied - Meter", "Next Due - Meter", "Authority", "Created" -> 1.0f
     "Date", "Priority", "Cert #" -> 0.9f
