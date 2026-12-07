@@ -12,6 +12,8 @@ import dev.fanfly.wingslog.id.ThingId
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.TaskOrigin
 import dev.fanfly.wingslog.task.TaskOriginKind
+import dev.fanfly.wingslog.thing.Comment
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.Spec
@@ -21,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import org.junit.Test
+import com.squareup.wire.Instant as WireInstant
 
 class PdfExportWriterTest {
 
@@ -419,6 +422,43 @@ class PdfExportWriterTest {
       "Details",
       "Source",
       "Attachments",
+    ).inOrder()
+
+    val commentBundle = planeWithSourceBundle.copy(
+      tasksById = planeWithSourceBundle.tasks.associateBy { it.id },
+      comments = listOf(
+        Comment(
+          id = "c-1",
+          parent_id = "t-src",
+          parent_type = CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK,
+          text = "Check AD log",
+          author_name = "Jordan",
+          created_at = WireInstant.parse("2025-05-01T00:00:00Z"),
+        )
+      ),
+    )
+    val commentsPdf = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0 (1)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(commentBundle.thing.id)),
+        dateRange = ExportDateRange.AllTime,
+        includeOpenSquawks = true,
+        formats = setOf(ExportFormat.PDF),
+      ),
+      bundles = listOf(commentBundle),
+      attachmentManifests = emptyMap(),
+      generatedAt = LocalDateTime(2026, 5, 19, 14, 45),
+      timeZone = TimeZone.UTC,
+    ).first { it.path.endsWith(".pdf") }.bytes.decodeToString()
+    assertThat(extractAllSectionHeaders(commentsPdf)["12 Comments"]).containsExactly(
+      "Parent Type",
+      "Parent Title",
+      "Created",
+      "Author",
+      "Edited",
+      "Comment",
     ).inOrder()
   }
 

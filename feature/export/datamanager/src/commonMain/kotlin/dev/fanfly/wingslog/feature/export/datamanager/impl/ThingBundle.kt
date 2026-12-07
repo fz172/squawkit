@@ -3,6 +3,7 @@ package dev.fanfly.wingslog.feature.export.datamanager.impl
 import dev.fanfly.wingslog.core.template.CurrentReading
 import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
 import dev.fanfly.wingslog.task.MaintenanceTask
+import dev.fanfly.wingslog.thing.Comment
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.ManualMeterReading
 import dev.fanfly.wingslog.thing.Squawk
@@ -34,4 +35,6 @@ data class ThingBundle(
   val selfTechnicianId: String? = null,
   /** The exporting account's Firebase uid, if signed in (#1477). */
   val exporterUid: String? = null,
+  /** Non-deleted comments on exported squawks and tasks (#1478). */
+  val comments: List<Comment> = emptyList(),
 )

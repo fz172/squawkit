@@ -3,6 +3,7 @@ package dev.fanfly.wingslog.feature.export.datamanager.impl
 import dev.fanfly.wingslog.core.datetime.toLocalDate
 import dev.fanfly.wingslog.core.model.id.value
 import dev.fanfly.wingslog.core.template.currentReadingStates
+import dev.fanfly.wingslog.feature.comments.datamanager.CommentManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
@@ -16,6 +17,7 @@ import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.feature.technician.datamanager.TechnicianManager
 import dev.fanfly.wingslog.id.TechnicianId
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
 import dev.fanfly.wingslog.thing.Squawk
 import dev.fanfly.wingslog.thing.SquawkDismissReason
@@ -43,6 +45,7 @@ class LogbookExportAggregator(
   private val squawkManager: SquawkManager,
   private val technicianManager: TechnicianManager,
   private val dataLogManager: DataLogManager,
+  private val commentManager: CommentManager,
   private val clock: Clock = Clock.System,
   private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
   private val currentUserUid: () -> String? = { null },
@@ -86,6 +89,10 @@ class LogbookExportAggregator(
       technicianManager.observeSelfId()
         .firstOrNull()
         ?.value
+    }
+    val commentsDeferred = async {
+      commentManager.observeAllComments(thingId)
+        .first()
     }
 
     val thing = requireNotNull(thingDeferred.await())
@@ -154,6 +161,23 @@ class LogbookExportAggregator(
     val attributedAllLogs = attributeLogsToComponents(thing, allLogs)
     val currentReadings =
       currentReadingStates(attributedAllLogs, manualReadings, timeZone)
+    val exportedTaskIds = tasksInRange.map { it.id }
+      .toSet()
+    val exportedSquawkIds = squawksInRange.map { it.id }
+      .toSet()
+    val commentsForExportedParents = commentsDeferred.await()
+      .filter { comment ->
+        comment.deleted_at == null && when (comment.parent_type) {
+          CommentParentType.COMMENT_PARENT_TYPE_MAINTENANCE_TASK ->
+            comment.parent_id in exportedTaskIds
+
+          CommentParentType.COMMENT_PARENT_TYPE_SQUAWK ->
+            comment.parent_id in exportedSquawkIds
+
+          CommentParentType.COMMENT_PARENT_TYPE_UNKNOWN -> false
+        }
+      }
+      .sortedBy { it.created_at?.getEpochSecond() ?: Long.MIN_VALUE }
 
     ThingBundle(
       thing = thing,
@@ -174,6 +198,7 @@ class LogbookExportAggregator(
       logsById = allLogsById,
       selfTechnicianId = selfTechnicianIdDeferred.await(),
       exporterUid = currentUserUid()?.takeIf { it.isNotBlank() },
+      comments = commentsForExportedParents,
     )
   }
 

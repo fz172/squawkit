@@ -8,10 +8,12 @@ import dev.fanfly.wingslog.feature.comments.model.CommentTarget
 import dev.fanfly.wingslog.id.CommentId
 import dev.fanfly.wingslog.id.SquawkId
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Comment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -216,6 +218,9 @@ class CommentThreadControllerTest {
 
     override fun observeComments(target: CommentTarget): Flow<List<CommentEntry>> =
       thread
+
+    override fun observeAllComments(thingId: ThingId): Flow<List<Comment>> =
+      flowOf(emptyList())
 
     override suspend fun addComment(
       target: CommentTarget,

@@ -3,6 +3,8 @@ package dev.fanfly.wingslog.feature.comments.datamanager
 import dev.fanfly.wingslog.feature.comments.model.CommentEntry
 import dev.fanfly.wingslog.feature.comments.model.CommentTarget
 import dev.fanfly.wingslog.id.CommentId
+import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.thing.Comment
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -15,6 +17,9 @@ import kotlinx.coroutines.flow.Flow
 interface CommentManager {
   /** Oldest first — the reading order of a conversation. */
   fun observeComments(target: CommentTarget): Flow<List<CommentEntry>>
+
+  /** All comments stored under [thingId], oldest first (including soft-deleted rows). */
+  fun observeAllComments(thingId: ThingId): Flow<List<Comment>>
 
   /**
    * Posts [text] as the signed-in account, stamping the author's uid and display name.
