@@ -1308,10 +1308,10 @@ class LogbookExportArchiveBuilderTest {
       assertThat(pdfText).contains("(310.0)")
       assertThat(pdfText).contains("(Current Propeller 2 Time)")
       assertThat(pdfText).contains("(280.0)")
-      assertThat(pdfText).contains("(Eng 1)")
-      assertThat(pdfText).contains("(Eng 2)")
-      assertThat(pdfText).contains("(Prop 1)")
-      assertThat(pdfText).contains("(Prop 2)")
+      assertThat(pdfText).contains("(Eng 1 Time)")
+      assertThat(pdfText).contains("(Eng 2 Time)")
+      assertThat(pdfText).contains("(Prop 1 Time)")
+      assertThat(pdfText).contains("(Prop 2 Time)")
     }
 
   @Test

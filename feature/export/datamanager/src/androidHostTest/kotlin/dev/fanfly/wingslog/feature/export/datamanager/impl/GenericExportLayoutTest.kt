@@ -578,11 +578,10 @@ class GenericExportLayoutTest {
 
       assertThat(pdfText).contains("(Current Engine Hours - Port)")
       assertThat(pdfText).contains("(412.5 hrs)")
-      assertThat(pdfText).contains("(Current Engine Hours -)")
-      assertThat(pdfText).contains("(Starboard)")
+      assertThat(pdfText).contains("(Current Engine Hours - Starboard)")
       assertThat(pdfText).contains("(420.5 hrs \\(manual, 2026-05-19\\))")
-      assertThat(pdfText).contains("(Port)")
-      assertThat(pdfText).contains("(Hours -)")
+      assertThat(pdfText).contains("(Engine Hours - Port)")
+      assertThat(pdfText).contains("(Starboard \\(hrs\\))")
     }
 
   @Test
