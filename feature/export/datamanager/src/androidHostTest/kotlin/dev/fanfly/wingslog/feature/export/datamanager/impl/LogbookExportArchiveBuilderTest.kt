@@ -2546,6 +2546,272 @@ class LogbookExportArchiveBuilderTest {
       .doesNotContain("Collaborators")
   }
 
+  @Test
+  fun buildEntries_emitsValidVersionedManifestJsonAndTypedXlsxCells() = runTest {
+    val pdfAttachment = Attachment(
+      id = "att-pdf-1",
+      name = "Annual Log.pdf",
+      type = AttachmentType.ATTACHMENT_TYPE_PDF,
+      mime_type = "application/pdf",
+      size_bytes = 4_096L,
+      sha256 = "sha-pdf-1",
+      open_page = 12,
+    )
+    val linkAttachment = Attachment(
+      id = "att-link-1",
+      name = "SB Reference",
+      type = AttachmentType.ATTACHMENT_TYPE_LINK,
+      url = "https://example.com/sb",
+    )
+    val dataLogRefAttachment = Attachment(
+      id = "att-dl-ref",
+      name = "G3X Flight",
+      type = AttachmentType.ATTACHMENT_TYPE_DATA_LOG,
+      data_log_id = DataLogId("dl-1"),
+    )
+    val g3x = DataLog(
+      id = DataLogId("dl-1"),
+      format = DataLogFormat.DATA_LOG_FORMAT_GARMIN_G3X,
+      start = WireInstant.parse("2025-05-10T15:30:00Z"),
+      duration_seconds = 3600,
+      file_name = "log_250510.csv",
+      raw_size_bytes = 2_048L,
+      raw_file = Attachment(
+        id = "raw-blob-1",
+        sha256 = "sha-raw-1",
+        type = AttachmentType.ATTACHMENT_TYPE_FILE,
+      ),
+    )
+    val log = MaintenanceLog(
+      id = "log-1",
+      component_type = ComponentType.COMPONENT_AIRFRAME,
+      timestamp = WireInstant.parse("2025-05-10T00:00:00Z"),
+      work_description = "Annual inspection with \"quoted\"\nnotes",
+      readings = listOf(MeterReading(meter_key = MeterKeys.AIRFRAME_HOURS, value_ = 1240.5)),
+      attachments = listOf(pdfAttachment, linkAttachment, dataLogRefAttachment),
+    )
+    val planeBundle = thingBundle(logs = listOf(log)).copy(dataLogs = listOf(g3x))
+
+    val carBundle = thingBundle(
+      logs = emptyList(),
+      thing = Thing(id = "car-1", name = "Civic"),
+    ).copy(
+      thing = ThingInflater.inflate(
+        Thing(id = "car-1", name = "Civic"),
+        CanonicalTemplates.AUTOMOTIVE,
+      )
+    )
+
+    val planeAttManifest = AttachmentExportManifest(
+      byAttachmentId = mapOf(
+        pdfAttachment.id to AttachmentExportPayload(
+          attachmentId = pdfAttachment.id,
+          relativePath = "attachments/att-_Annual_Log.pdf",
+          bytes = "%PDF".encodeToByteArray(),
+        )
+      ),
+      notes = listOf("Missing photo att-missing"),
+    )
+    val planeDataLogManifest = DataLogExportManifest(
+      byDataLogId = mapOf(
+        "dl-1" to DataLogExportPayload(
+          dataLogId = "dl-1",
+          relativePath = "data_logs/raw-_log_250510.csv",
+          bytes = "t,v\n".encodeToByteArray(),
+        )
+      ),
+      notes = emptyList(),
+    )
+
+    val entries = LogbookExportArchiveBuilder(
+      templateRegistry = BakedInTemplateRegistry(appVersionCode = Int.MAX_VALUE),
+      appVersion = "SquawkIt 1.0.260520.2 (366)",
+    ).buildEntries(
+      request = ExportRequest(
+        thingIds = listOf(ThingId(planeBundle.thing.id), ThingId(carBundle.thing.id)),
+        dateRange = ExportDateRange.Custom(LocalDate(2025, 1, 1), LocalDate(2025, 12, 31)),
+        includeOpenSquawks = true,
+        includeRawDataLogs = true,
+        formats = setOf(ExportFormat.CSV, ExportFormat.XLSX, ExportFormat.PDF),
+      ),
+      bundles = listOf(planeBundle, carBundle),
+      attachmentManifests = mapOf(planeBundle.thing.id to planeAttManifest),
+      dataLogManifests = mapOf(planeBundle.thing.id to planeDataLogManifest),
+      generatedAt = LocalDateTime(2026, 5, 20, 10, 15),
+      timeZone = TimeZone.UTC,
+    ).associateBy { it.path }
+
+    val manifestText = requireNotNull(entries["manifest.json"]?.bytes?.decodeToString())
+    val root = parseJsonObject(manifestText)
+    assertThat(root["schemaVersion"]).isEqualTo(1L)
+    assertThat(root["generatedAt"]).isEqualTo("2026-05-20T10:15:00")
+    assertThat(root["timeZone"]).isEqualTo("UTC")
+    assertThat(root["appVersion"]).isEqualTo("SquawkIt 1.0.260520.2 (366)")
+    assertThat(root["includeRawDataLogs"]).isEqualTo(true)
+    assertThat(root["formats"]).isEqualTo(listOf("CSV", "XLSX", "PDF"))
+
+    @Suppress("UNCHECKED_CAST")
+    val dateRange = root["dateRange"] as Map<String, Any?>
+    assertThat(dateRange["kind"]).isEqualTo("CUSTOM")
+    assertThat(dateRange["start"]).isEqualTo("2025-01-01")
+    assertThat(dateRange["end"]).isEqualTo("2025-12-31")
+
+    @Suppress("UNCHECKED_CAST")
+    val things = root["things"] as List<Map<String, Any?>>
+    assertThat(things).hasSize(2)
+    val planeJson = things[0]
+    assertThat(planeJson["templateId"]).isEqualTo("airplane")
+    assertThat(planeJson["templateVersion"]).isEqualTo(15L)
+    assertThat(planeJson["workbookPath"])
+      .isEqualTo("$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx")
+    assertThat(planeJson["pdfPath"]).isEqualTo("$thingFolder/$thingFolder.pdf")
+    assertThat(planeJson["notes"]).isEqualTo(listOf("Missing photo att-missing"))
+
+    @Suppress("UNCHECKED_CAST")
+    val planeTables = planeJson["tables"] as List<Map<String, Any?>>
+    assertThat(planeTables.first()["csvPath"]).isEqualTo("$thingFolder/csv/00_Thing_Info.csv")
+    assertThat(planeTables.any { it["sheetName"] == "15 Data Logs" }).isTrue()
+
+    @Suppress("UNCHECKED_CAST")
+    val planeAtts = planeJson["attachments"] as List<Map<String, Any?>>
+    assertThat(planeAtts).hasSize(3)
+    val pdfJson = planeAtts.first { it["id"] == "att-pdf-1" }
+    assertThat(pdfJson["type"]).isEqualTo("PDF")
+    assertThat(pdfJson["mimeType"]).isEqualTo("application/pdf")
+    assertThat(pdfJson["sizeBytes"]).isEqualTo(4096L)
+    assertThat(pdfJson["sha256"]).isEqualTo("sha-pdf-1")
+    assertThat(pdfJson["relativePath"])
+      .isEqualTo("$thingFolder/attachments/att-_Annual_Log.pdf")
+    assertThat(pdfJson["openPage"]).isEqualTo(12L)
+
+    @Suppress("UNCHECKED_CAST")
+    val planeLogs = planeJson["dataLogs"] as List<Map<String, Any?>>
+    assertThat(planeLogs).hasSize(1)
+    assertThat(planeLogs.single()["sha256"]).isEqualTo("sha-raw-1")
+    assertThat(planeLogs.single()["relativePath"])
+      .isEqualTo("$thingFolder/data_logs/raw-_log_250510.csv")
+
+    val carJson = things[1]
+    assertThat(carJson["templateId"]).isEqualTo("automotive")
+
+    // Verify XLSX uses typed numeric/date cells for readings/dates while keeping IDs as inlineStr.
+    val planeXlsx = readZipEntries(
+      requireNotNull(entries["$thingFolder/SquawkIt_Logs_N12345_20260520.xlsx"]?.bytes)
+    )
+    val airframeSheet = planeXlsx.getValue("xl/worksheets/sheet2.xml")
+    assertThat(airframeSheet).contains("""<c r="A2" t="n" s="1"><v>45787</v></c>""")
+    assertThat(airframeSheet).contains("""<c r="B2" t="n" s="3"><v>1240.5</v></c>""")
+    val infoSheet = planeXlsx.getValue("xl/worksheets/sheet1.xml")
+    assertThat(infoSheet).contains("""t="inlineStr"><is><t xml:space="preserve">172</t></is>""")
+    assertThat(infoSheet).contains("""t="inlineStr"><is><t xml:space="preserve">172001</t></is>""")
+    assertThat(entries["README.txt"]?.bytes?.decodeToString()).contains("manifest.json")
+  }
+
+  @Suppress("UNCHECKED_CAST")
+  private fun parseJsonObject(json: String): Map<String, Any?> {
+    var pos = 0
+    fun skipWs() {
+      while (pos < json.length && json[pos].isWhitespace()) pos++
+    }
+    fun parseString(): String {
+      check(json[pos++] == '"')
+      val sb = StringBuilder()
+      while (pos < json.length) {
+        val c = json[pos++]
+        when (c) {
+          '"' -> return sb.toString()
+          '\\' -> when (val esc = json[pos++]) {
+            '"', '\\', '/' -> sb.append(esc)
+            'b' -> sb.append('\b')
+            'f' -> sb.append('\u000C')
+            'n' -> sb.append('\n')
+            'r' -> sb.append('\r')
+            't' -> sb.append('\t')
+            'u' -> {
+              sb.append(json.substring(pos, pos + 4).toInt(16).toChar())
+              pos += 4
+            }
+            else -> error("Invalid escape: \\$esc")
+          }
+          else -> sb.append(c)
+        }
+      }
+      error("Unterminated JSON string")
+    }
+    fun parseValue(): Any? {
+      skipWs()
+      return when (val c = json[pos]) {
+        '{' -> {
+          pos++
+          val map = linkedMapOf<String, Any?>()
+          skipWs()
+          if (json[pos] == '}') {
+            pos++
+            return map
+          }
+          while (true) {
+            skipWs()
+            val key = parseString()
+            skipWs()
+            check(json[pos++] == ':')
+            map[key] = parseValue()
+            skipWs()
+            when (json[pos++]) {
+              '}' -> return map
+              ',' -> Unit
+              else -> error("Expected ',' or '}' in JSON object")
+            }
+          }
+        }
+        '[' -> {
+          pos++
+          val list = mutableListOf<Any?>()
+          skipWs()
+          if (json[pos] == ']') {
+            pos++
+            return list
+          }
+          while (true) {
+            list += parseValue()
+            skipWs()
+            when (json[pos++]) {
+              ']' -> return list
+              ',' -> Unit
+              else -> error("Expected ',' or ']' in JSON array")
+            }
+          }
+        }
+        '"' -> parseString()
+        't' -> {
+          check(json.startsWith("true", pos))
+          pos += 4
+          true
+        }
+        'f' -> {
+          check(json.startsWith("false", pos))
+          pos += 5
+          false
+        }
+        'n' -> {
+          check(json.startsWith("null", pos))
+          pos += 4
+          null
+        }
+        else -> {
+          check(c == '-' || c.isDigit()) { "Unexpected JSON token at $pos: $c" }
+          val start = pos
+          while (pos < json.length && (json[pos].isDigit() || json[pos] in "-+.eE")) pos++
+          val token = json.substring(start, pos)
+          if ('.' in token || 'e' in token || 'E' in token) token.toDouble() else token.toLong()
+        }
+      }
+    }
+    val parsed = parseValue() as Map<String, Any?>
+    skipWs()
+    check(pos == json.length) { "Trailing JSON content at $pos" }
+    return parsed
+  }
+
   private fun thingBundle(
     logs: List<MaintenanceLog>,
     squawks: List<Squawk> = emptyList(),
