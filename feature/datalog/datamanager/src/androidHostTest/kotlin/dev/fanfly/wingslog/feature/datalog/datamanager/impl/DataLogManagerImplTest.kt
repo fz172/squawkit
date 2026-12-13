@@ -23,6 +23,7 @@ import dev.fanfly.wingslog.feature.attachment.model.BlobSyncState
 import dev.fanfly.wingslog.feature.attachment.model.DataLogRowInfo
 import dev.fanfly.wingslog.feature.attachment.model.DownloadState
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogCache
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogFileUnavailableException
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogImporter
 import dev.fanfly.wingslog.feature.datalog.datamanager.Fixtures
 import dev.fanfly.wingslog.feature.datalog.datamanager.ThingIdentifierLookup
@@ -397,6 +398,40 @@ class DataLogManagerImplTest {
           .first()
       ).isEqualTo(BlobSyncState.Synced)
     }
+
+  @Test
+  fun ensureLocalReportsAMissingFileAsUnavailableWithoutLookingAgain() = runTest {
+    every { store.observeAll(scope) } returns flowOf(
+      listOf(StorageEntity("a", record("a", "2026-09-02T21:47:56Z"), Instant.DISTANT_PAST)),
+    )
+    every { blobs.observe(blobId) } returns flowOf(ref(RemoteState.RemoteMissing))
+
+    val state = manager.ensureLocal(thingId, DataLogId("a")).first()
+
+    assertThat((state as DownloadState.Failed).error)
+      .isInstanceOf(DataLogFileUnavailableException::class.java)
+    coVerify(exactly = 0) { blobs.rearmRemoteMissing(any()) }
+    verify(exactly = 0) { scheduler.scheduleDownload(any()) }
+  }
+
+  @Test
+  fun ensureLocalWithRecheckRearmsAMissingFileAndDownloadsIt() = runTest {
+    every { store.observeAll(scope) } returns flowOf(
+      listOf(StorageEntity("a", record("a", "2026-09-02T21:47:56Z"), Instant.DISTANT_PAST)),
+    )
+    val blob = MutableStateFlow<BlobRef?>(ref(RemoteState.RemoteMissing))
+    every { blobs.observe(blobId) } returns blob
+    coEvery { blobs.rearmRemoteMissing(blobId) } coAnswers {
+      blob.value = ref(RemoteState.RemoteOnly)
+      true
+    }
+
+    assertThat(
+      manager.ensureLocal(thingId, DataLogId("a"), recheckMissing = true).first()
+    ).isEqualTo(DownloadState.Downloading(0f))
+    coVerify { blobs.rearmRemoteMissing(blobId) }
+    verify { scheduler.scheduleDownload(blobId) }
+  }
 
   @Test
   fun deleteTombstonesTheRecordInTheResolvedScope() = runTest {

@@ -1102,6 +1102,8 @@ feature/datalog/sharedassets	data_log_viewer_clock_axis	Clock time axis
 feature/datalog/sharedassets	data_log_viewer_downloading	Downloading the file…
 feature/datalog/sharedassets	data_log_viewer_reading	Reading the file…
 feature/datalog/sharedassets	data_log_viewer_load_failed	This file could not be opened.
+feature/datalog/sharedassets	data_log_viewer_unavailable	This file isn’t in the cloud yet.
+feature/datalog/sharedassets	data_log_viewer_unavailable_detail	The device that added this data log hasn’t uploaded its file. Open the app on that device while it’s on Wi-Fi to finish the upload, then try again.
 feature/datalog/sharedassets	data_log_viewer_missing	This data log was deleted.
 feature/datalog/sharedassets	data_log_viewer_reset	Reset
 feature/datalog/sharedassets	data_log_viewer_utc_offset	%1$s local (%2$s)

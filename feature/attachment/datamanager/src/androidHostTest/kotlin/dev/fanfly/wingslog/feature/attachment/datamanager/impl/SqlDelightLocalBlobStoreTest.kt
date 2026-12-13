@@ -138,6 +138,29 @@ class SqlDelightLocalBlobStoreTest {
   // ---- state transitions ----
 
   @Test
+  fun rearmRemoteMissing_moves_a_missing_row_back_to_RemoteOnly() = runTest(ioContext) {
+    val id = BlobId("att-m")
+    store.upsertRemoteOnly(id, sha256 = "abc", sizeBytes = 9L, contentType = null, scope = scopeA)
+    store.markRemoteMissing(id, IllegalStateException("404"))
+
+    assertThat(store.rearmRemoteMissing(id)).isTrue()
+
+    val ref = store.get(id)!!
+    assertThat(ref.remoteState).isEqualTo(RemoteState.RemoteOnly)
+    assertThat(ref.remotePath).isEqualTo("users/user-A/blobs/att-m")
+  }
+
+  @Test
+  fun rearmRemoteMissing_leaves_every_other_state_alone() = runTest(ioContext) {
+    val id = BlobId("att-s")
+    store.put(id, "bytes".toByteArray(), null, scopeA)
+
+    assertThat(store.rearmRemoteMissing(id)).isFalse()
+    assertThat(store.rearmRemoteMissing(BlobId("no-such-row"))).isFalse()
+    assertThat(store.get(id)!!.remoteState).isEqualTo(RemoteState.LocalOnly)
+  }
+
+  @Test
   fun upload_happy_path_transitions_LocalOnly_to_Uploading_to_Synced() =
     runTest(ioContext) {
       val id = BlobId("att-4")

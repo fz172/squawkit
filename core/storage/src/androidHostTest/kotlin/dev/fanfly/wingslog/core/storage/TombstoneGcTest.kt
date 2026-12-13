@@ -371,6 +371,8 @@ private class RecordingBlobStore : LocalBlobStore {
   override suspend fun markRemoteMissing(id: BlobId, cause: Throwable): Unit =
     notUsed()
 
+  override suspend fun rearmRemoteMissing(id: BlobId): Boolean = notUsed()
+
   override suspend fun installDownloaded(
     id: BlobId,
     bytes: ByteArray,

@@ -9,6 +9,7 @@ import dev.fanfly.wingslog.datalog.DataLogSeries
 import dev.fanfly.wingslog.datalog.DataLogSeriesKind
 import dev.fanfly.wingslog.feature.attachment.model.DownloadState
 import dev.fanfly.wingslog.feature.datalog.datamanager.ChartLayoutStore
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogFileUnavailableException
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.datalog.model.CanonicalSeries
 import dev.fanfly.wingslog.feature.datalog.model.DataLogSeriesData
@@ -65,7 +66,8 @@ class DataLogViewerViewModelTest {
     every {
       manager.ensureLocal(
         thingId,
-        id
+        id,
+        any(),
       )
     } returns flowOf(DownloadState.Done)
     coEvery { manager.load(thingId, id) } returns Result.success(data)
@@ -178,7 +180,7 @@ class DataLogViewerViewModelTest {
   fun aRemoteFileShowsDownloadProgressThenLoads() = runTest {
     val download =
       MutableStateFlow<DownloadState>(DownloadState.Downloading(0f))
-    every { manager.ensureLocal(thingId, id) } returns download
+    every { manager.ensureLocal(thingId, id, any()) } returns download
     val vm = viewModel()
 
     assertThat(vm.uiState.value).isEqualTo(
@@ -203,7 +205,8 @@ class DataLogViewerViewModelTest {
     every {
       manager.ensureLocal(
         thingId,
-        id
+        id,
+        any(),
       )
     } returns flowOf(DownloadState.Failed(Exception("gone")))
     assertThat(viewModel().uiState.value).isEqualTo(
@@ -215,7 +218,21 @@ class DataLogViewerViewModelTest {
     every {
       manager.ensureLocal(
         thingId,
-        id
+        id,
+        any(),
+      )
+    } returns flowOf(DownloadState.Failed(DataLogFileUnavailableException()))
+    assertThat(viewModel().uiState.value).isEqualTo(
+      DataLogViewerUiState.Failed(
+        LoadFailure.FILE_UNAVAILABLE
+      )
+    )
+
+    every {
+      manager.ensureLocal(
+        thingId,
+        id,
+        any(),
       )
     } returns flowOf(DownloadState.Done)
     coEvery { manager.load(thingId, id) } returns Result.failure(

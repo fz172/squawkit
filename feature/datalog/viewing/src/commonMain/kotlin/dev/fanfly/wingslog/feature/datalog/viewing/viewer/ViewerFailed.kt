@@ -12,28 +12,37 @@ import wingslog.core.sharedassets.generated.resources.retry
 import wingslog.feature.datalog.sharedassets.generated.resources.Res
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_viewer_load_failed
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_viewer_missing
+import wingslog.feature.datalog.sharedassets.generated.resources.data_log_viewer_unavailable
+import wingslog.feature.datalog.sharedassets.generated.resources.data_log_viewer_unavailable_detail
 import wingslog.core.sharedassets.generated.resources.Res as CoreRes
 
-/** Missing or unreadable: the one offers no retry, the other does. */
+/**
+ * Deleted, not uploaded yet, or unreadable. Only a deleted log offers no retry: a retry on a file not
+ * yet uploaded looks in Storage again, and finds it once the importing device has caught up.
+ */
 @Composable
 internal fun ViewerFailed(
   state: DataLogViewerUiState.Failed,
   onRetry: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val lexicon = LocalThingLexicon.current
+  val noun = LocalThingLexicon.current.dataLogNoun.singular
+  val retryable = state.reason != LoadFailure.NOT_FOUND
   EmptyState(
-    title = if (state.reason == LoadFailure.NOT_FOUND) stringResource(
-      Res.string.data_log_viewer_missing,
-      lexicon.dataLogNoun.singular
-    )
-    else stringResource(Res.string.data_log_viewer_load_failed),
-    description = "",
+    title = when (state.reason) {
+      LoadFailure.NOT_FOUND -> stringResource(Res.string.data_log_viewer_missing, noun)
+      LoadFailure.FILE_UNAVAILABLE -> stringResource(Res.string.data_log_viewer_unavailable)
+      LoadFailure.DOWNLOAD_FAILED, LoadFailure.PARSE_FAILED ->
+        stringResource(Res.string.data_log_viewer_load_failed)
+    },
+    description = if (state.reason == LoadFailure.FILE_UNAVAILABLE) {
+      stringResource(Res.string.data_log_viewer_unavailable_detail, noun)
+    } else {
+      ""
+    },
     icon = Icons.AutoMirrored.Filled.ShowChart,
-    actionText = if (state.reason == LoadFailure.NOT_FOUND) null else stringResource(
-      CoreRes.string.retry
-    ),
-    onActionClick = if (state.reason == LoadFailure.NOT_FOUND) null else onRetry,
+    actionText = if (retryable) stringResource(CoreRes.string.retry) else null,
+    onActionClick = if (retryable) onRetry else null,
     modifier = modifier,
   )
 }

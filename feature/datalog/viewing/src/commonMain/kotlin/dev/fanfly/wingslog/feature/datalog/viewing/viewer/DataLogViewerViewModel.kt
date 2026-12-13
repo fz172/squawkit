@@ -12,6 +12,7 @@ import dev.fanfly.wingslog.datalog.DataLog
 import dev.fanfly.wingslog.datalog.DataLogSeries
 import dev.fanfly.wingslog.feature.attachment.model.DownloadState
 import dev.fanfly.wingslog.feature.datalog.datamanager.ChartLayoutStore
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogFileUnavailableException
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.datalog.model.ChartLayout
 import dev.fanfly.wingslog.feature.datalog.model.DataLogSeriesData
@@ -40,7 +41,13 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class LoadFailure { NOT_FOUND, DOWNLOAD_FAILED, PARSE_FAILED }
+/**
+ * Why the viewer could not open a log. [FILE_UNAVAILABLE] is the record without its bytes in
+ * Storage — typically not yet uploaded by the device that imported it — and is told apart from a
+ * [DOWNLOAD_FAILED] outage so the viewer can tell the user to finish uploading from the
+ * importing device.
+ */
+enum class LoadFailure { NOT_FOUND, FILE_UNAVAILABLE, DOWNLOAD_FAILED, PARSE_FAILED }
 
 sealed interface DataLogViewerUiState {
   /**
@@ -297,7 +304,7 @@ class DataLogViewerViewModel(
         _uiState.value = DataLogViewerUiState.Failed(LoadFailure.NOT_FOUND)
         return@launch
       }
-      val terminal = manager.ensureLocal(thingId, dataLogId)
+      val terminal = manager.ensureLocal(thingId, dataLogId, recheckMissing = true)
         .onEach { state ->
           if (state is DownloadState.Downloading) _uiState.value =
             DataLogViewerUiState.Loading(state)
@@ -305,8 +312,10 @@ class DataLogViewerViewModel(
         .first { it !is DownloadState.Downloading }
       if (terminal is DownloadState.Failed) {
         logger.w(terminal.error) { "Data log download failed" }
-        _uiState.value =
-          DataLogViewerUiState.Failed(LoadFailure.DOWNLOAD_FAILED)
+        _uiState.value = DataLogViewerUiState.Failed(
+          if (terminal.error is DataLogFileUnavailableException) LoadFailure.FILE_UNAVAILABLE
+          else LoadFailure.DOWNLOAD_FAILED
+        )
         return@launch
       }
       // PRD R31: what this device last arranged for this log, re-resolved against its series.
