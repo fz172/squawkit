@@ -226,6 +226,60 @@ class DynonParserTest {
   }
 
   @Test
+  fun hobbsAndTachColumnsPopulateStartAndEndHoursWithoutLeavingCatalogue() = runTest {
+    val singleLog = single().single()
+    with(singleLog.source) {
+      assertThat(airframe_hours).isEqualTo("2401.0")
+      assertThat(airframe_hours_end).isEqualTo("2401.0")
+      assertThat(engine_hours).isEqualTo("2379.6")
+      assertThat(engine_hours_end).isEqualTo("2379.6")
+    }
+    assertThat(singleLog.series.map { it.name }).containsAtLeast("Hobbs Time", "Tach Time")
+
+    val sessions = download()
+    with(sessions[0].source) {
+      assertThat(airframe_hours).isEqualTo("18.1")
+      assertThat(airframe_hours_end).isEqualTo("18.1")
+      assertThat(engine_hours).isEqualTo("14.8")
+      assertThat(engine_hours_end).isEqualTo("14.8")
+    }
+    with(sessions[4].source) {
+      assertThat(airframe_hours).isEqualTo("22.4")
+      assertThat(airframe_hours_end).isEqualTo("22.5")
+      assertThat(engine_hours).isEqualTo("18.1")
+      assertThat(engine_hours_end).isEqualTo("18.1")
+    }
+
+    val advancingCsv = """
+      Session Time,Hobbs Time,Tach Time,RPM L,
+      0.0,3.7,10.1,1000,
+      1.0,,10.5,2000,
+      2.0,4.4,10.8,2400,
+    """.trimIndent().encodeToByteArray()
+    val advancing = parser.parse(advancingCsv, "flight.csv").single()
+    with(advancing.source) {
+      assertThat(airframe_hours).isEqualTo("3.7")
+      assertThat(airframe_hours_end).isEqualTo("4.4")
+      assertThat(engine_hours).isEqualTo("10.1")
+      assertThat(engine_hours_end).isEqualTo("10.8")
+    }
+    assertThat(advancing.series.map { it.name }).containsAtLeast("Hobbs Time", "Tach Time")
+
+    val withoutMetersCsv = """
+      Session Time,RPM L,
+      0.0,1000,
+      1.0,2000,
+    """.trimIndent().encodeToByteArray()
+    val withoutMeters = parser.parse(withoutMetersCsv, "flight.csv").single()
+    with(withoutMeters.source) {
+      assertThat(airframe_hours).isEmpty()
+      assertThat(airframe_hours_end).isEmpty()
+      assertThat(engine_hours).isEmpty()
+      assertThat(engine_hours_end).isEmpty()
+    }
+  }
+
+  @Test
   fun aFileThatIsNotASkyViewFails() = runTest {
     var threw = false
     try {

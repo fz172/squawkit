@@ -35,7 +35,10 @@ enum DataLogEncoding {
   DATA_LOG_ENCODING_GZIP = 2;
 }
 
-// The recorder's own header, verbatim strings.
+// The recorder's own header and meter readings, verbatim strings. `airframe_hours_end` and
+// `engine_hours_end` hold ending meter readings when the format records them (e.g., Dynon SkyView
+// `Hobbs Time` / `Tach Time`), and are empty when only a starting reading (Garmin G3X) or none
+// is present.
 message DataLogSource {
   string product = 1;           // "GDU 460"
   string unit = 2;              // "PFD1"
@@ -44,6 +47,8 @@ message DataLogSource {
   string identity = 5;          // aircraft_ident on Garmin; compared with the Thing (PRD R11)
   string airframe_hours = 6;
   string engine_hours = 7;
+  string airframe_hours_end = 8;
+  string engine_hours_end = 9;
 }
 
 // One column of the source file: the catalogue entry the list and sidebar render without touching

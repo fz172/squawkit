@@ -400,4 +400,34 @@ class DataLogListViewModelTest {
       assertThat(preview.sketch).isEqualTo(Sketch(null))
       coVerify(exactly = 0) { manager.load(any(), any()) }
     }
+
+  @Test
+  fun previewFormatsAirframeHoursAsRangeWhenEndDiffers() = runTest {
+    val startOnly = log("a", "2026-09-02T21:47:56Z").let {
+      it.copy(source = it.source!!.copy(airframe_hours = "3.7"))
+    }
+    val withRange = log("b", "2026-09-02T22:47:56Z").let {
+      it.copy(source = it.source!!.copy(airframe_hours = "3.7", airframe_hours_end = "4.2"))
+    }
+    val withoutHours = log("c", "2026-09-02T23:47:56Z")
+    logs.value = listOf(startOnly, withRange, withoutHours)
+    every { manager.observeOne(any(), any()) } returns flowOf(null)
+    every { manager.ensureLocal(any(), any(), any()) } returns
+      flowOf(DownloadState.Failed(IllegalStateException("offline")))
+    val vm = viewModel()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+    vm.uiState.first { !it.isLoading }
+
+    vm.select(DataLogId("a"))
+    advanceUntilIdle()
+    assertThat(vm.uiState.value.preview?.airframeHours).isEqualTo("3.7")
+
+    vm.select(DataLogId("b"))
+    advanceUntilIdle()
+    assertThat(vm.uiState.value.preview?.airframeHours).isEqualTo("3.7–4.2")
+
+    vm.select(DataLogId("c"))
+    advanceUntilIdle()
+    assertThat(vm.uiState.value.preview?.airframeHours).isNull()
+  }
 }

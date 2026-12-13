@@ -154,7 +154,12 @@ export function dataLogEncodingToJSON(object: DataLogEncoding): string {
   }
 }
 
-/** The recorder's own header, verbatim strings. */
+/**
+ * The recorder's own header and meter readings, verbatim strings. `airframe_hours_end` and
+ * `engine_hours_end` hold ending meter readings when the format records them (e.g., Dynon SkyView
+ * `Hobbs Time` / `Tach Time`), and are empty when only a starting reading (Garmin G3X) or none
+ * is present.
+ */
 export interface DataLogSource {
   /** "GDU 460" */
   product: string;
@@ -166,6 +171,8 @@ export interface DataLogSource {
   identity: string;
   airframeHours: string;
   engineHours: string;
+  airframeHoursEnd: string;
+  engineHoursEnd: string;
 }
 
 /**
@@ -246,7 +253,17 @@ export interface DataLog {
 }
 
 function createBaseDataLogSource(): DataLogSource {
-  return { product: "", unit: "", softwareVersion: "", systemId: "", identity: "", airframeHours: "", engineHours: "" };
+  return {
+    product: "",
+    unit: "",
+    softwareVersion: "",
+    systemId: "",
+    identity: "",
+    airframeHours: "",
+    engineHours: "",
+    airframeHoursEnd: "",
+    engineHoursEnd: "",
+  };
 }
 
 export const DataLogSource: MessageFns<DataLogSource> = {
@@ -271,6 +288,12 @@ export const DataLogSource: MessageFns<DataLogSource> = {
     }
     if (message.engineHours !== "") {
       writer.uint32(58).string(message.engineHours);
+    }
+    if (message.airframeHoursEnd !== "") {
+      writer.uint32(66).string(message.airframeHoursEnd);
+    }
+    if (message.engineHoursEnd !== "") {
+      writer.uint32(74).string(message.engineHoursEnd);
     }
     return writer;
   },
@@ -338,6 +361,22 @@ export const DataLogSource: MessageFns<DataLogSource> = {
           message.engineHours = reader.string();
           continue;
         }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.airframeHoursEnd = reader.string();
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.engineHoursEnd = reader.string();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -372,6 +411,16 @@ export const DataLogSource: MessageFns<DataLogSource> = {
         : isSet(object.engine_hours)
         ? globalThis.String(object.engine_hours)
         : "",
+      airframeHoursEnd: isSet(object.airframeHoursEnd)
+        ? globalThis.String(object.airframeHoursEnd)
+        : isSet(object.airframe_hours_end)
+        ? globalThis.String(object.airframe_hours_end)
+        : "",
+      engineHoursEnd: isSet(object.engineHoursEnd)
+        ? globalThis.String(object.engineHoursEnd)
+        : isSet(object.engine_hours_end)
+        ? globalThis.String(object.engine_hours_end)
+        : "",
     };
   },
 
@@ -398,6 +447,12 @@ export const DataLogSource: MessageFns<DataLogSource> = {
     if (message.engineHours !== "") {
       obj.engineHours = message.engineHours;
     }
+    if (message.airframeHoursEnd !== "") {
+      obj.airframeHoursEnd = message.airframeHoursEnd;
+    }
+    if (message.engineHoursEnd !== "") {
+      obj.engineHoursEnd = message.engineHoursEnd;
+    }
     return obj;
   },
 
@@ -413,6 +468,8 @@ export const DataLogSource: MessageFns<DataLogSource> = {
     message.identity = object.identity ?? "";
     message.airframeHours = object.airframeHours ?? "";
     message.engineHours = object.engineHours ?? "";
+    message.airframeHoursEnd = object.airframeHoursEnd ?? "";
+    message.engineHoursEnd = object.engineHoursEnd ?? "";
     return message;
   },
 };

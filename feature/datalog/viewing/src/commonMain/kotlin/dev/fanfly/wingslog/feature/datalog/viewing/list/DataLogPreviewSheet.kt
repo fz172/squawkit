@@ -16,11 +16,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
 import dev.fanfly.wingslog.core.datetime.formatDuration
 import dev.fanfly.wingslog.core.ui.sheet.DetailSheet
 import dev.fanfly.wingslog.core.ui.sheet.DetailSheetAction
 import dev.fanfly.wingslog.core.ui.sheet.DetailSheetActionRow
-import dev.fanfly.wingslog.core.ui.text.formatToOneDecimalPlace
 import dev.fanfly.wingslog.core.ui.theme.Spacing
 import dev.fanfly.wingslog.core.ui.theme.WingslogTypography
 import dev.fanfly.wingslog.core.ui.theme.statusColors
@@ -31,11 +31,8 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import wingslog.core.sharedassets.generated.resources.delete
 import wingslog.feature.datalog.sharedassets.generated.resources.Res
+import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_airframe_hours
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_duration
-import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_rate
-import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_rate_value
-import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_samples
-import wingslog.feature.datalog.sharedassets.generated.resources.data_log_fact_series
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_ground_run
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_open_chart
 import wingslog.feature.datalog.sharedassets.generated.resources.data_log_recorded_as
@@ -103,24 +100,13 @@ fun DataLogPreviewSheet(
         value = formatDuration(row.durationSeconds),
         modifier = Modifier.weight(1f),
       )
-      Fact(
-        label = stringResource(Res.string.data_log_fact_series),
-        value = preview.series.size.toString(),
-        modifier = Modifier.weight(1f),
-      )
-      Fact(
-        label = stringResource(Res.string.data_log_fact_samples),
-        value = preview.sampleCount.toString(),
-        modifier = Modifier.weight(1f),
-      )
-      Fact(
-        label = stringResource(Res.string.data_log_fact_rate),
-        value = stringResource(
-          Res.string.data_log_fact_rate_value,
-          preview.sampleRateHz.toDouble().formatToOneDecimalPlace(),
-        ),
-        modifier = Modifier.weight(1f),
-      )
+      preview.airframeHours?.let { hours ->
+        Fact(
+          label = stringResource(Res.string.data_log_fact_airframe_hours),
+          value = hours,
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
 
     Spacer(Modifier.height(Spacing.large))
@@ -136,12 +122,14 @@ private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
       style = MaterialTheme.typography.labelSmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
     Text(
       text = value,
       style = WingslogTypography.dataLarge,
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
