@@ -34,7 +34,9 @@ class GarminParserTest {
       assertThat(system_id).isEqualTo("6000ABCD01234")
       assertThat(identity).isEqualTo("N1234X")
       assertThat(airframe_hours).isEqualTo("0.3")
+      assertThat(airframe_hours_end).isEmpty()
       assertThat(engine_hours).isEqualTo("1.2")
+      assertThat(engine_hours_end).isEmpty()
     }
   }
 

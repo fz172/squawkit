@@ -34,7 +34,7 @@ class ParserVersionsTest {
     assertThat(versions).containsExactlyEntriesIn(
       mapOf(
         "garmin" to 3,
-        "dynon" to 2,
+        "dynon" to 3,
         "avidyne" to 1,
       )
     )

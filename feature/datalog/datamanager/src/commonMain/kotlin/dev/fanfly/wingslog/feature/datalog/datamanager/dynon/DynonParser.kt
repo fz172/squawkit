@@ -52,14 +52,16 @@ class DynonParser : DataLogParser {
     setOf(DataLogFormat.DATA_LOG_FORMAT_DYNON_SKYVIEW)
 
   /**
-   * 1 the first SkyView release. 2 labelled `Percent Power` as a percentage.
+   * 1 the first SkyView release. 2 labelled `Percent Power` as a percentage. 3 populated
+   * `airframe_hours` / `airframe_hours_end` and `engine_hours` / `engine_hours_end` from
+   * `Hobbs Time` and `Tach Time`.
    *
    * **Bump this in the same commit as any change to what `parse` emits** — a value, a unit, a name,
    * a canonical id, the set of columns. A stored record keeps the catalogue it was imported with
    * and `DataLogManagerImpl.load` rewrites it only when this number has moved, so a change that
    * leaves it alone reaches the charts and never reaches the sidebar.
    */
-  override val version: Int = 2
+  override val version: Int = 3
 
   override fun sniff(header: ByteArray): Confidence {
     val text = decodeText(header)
@@ -188,6 +190,12 @@ class DynonParser : DataLogParser {
     var systemClockSeconds = -1
     var systemClockRow = -1
     var gpsClockSeconds = -1
+    var hobbsStart: String? = null
+    var hobbsEnd: String? = null
+    var hobbsLast = Double.NaN
+    var tachStart: String? = null
+    var tachEnd: String? = null
+    var tachLast = Double.NaN
     val breather = Breather()
 
     val lines = LineCursor(text, bounds.offset)
@@ -237,7 +245,32 @@ class DynonParser : DataLogParser {
                 ?: ColumnAccumulator(capacity).also { columns[col] = it }
               val v = parseDoubleAt(line, s, e)
               if (v.isNaN()) acc.text(rows, line.substring(s, e))
-              else acc.number(rows, v.toFloat())
+              else {
+                acc.number(rows, v.toFloat())
+                when (col) {
+                  layout.hobbsTimeColumn -> {
+                    if (hobbsStart == null) {
+                      hobbsStart = line.substring(s, e)
+                      hobbsEnd = hobbsStart
+                      hobbsLast = v
+                    } else if (v != hobbsLast) {
+                      hobbsEnd = line.substring(s, e)
+                      hobbsLast = v
+                    }
+                  }
+
+                  layout.tachTimeColumn -> {
+                    if (tachStart == null) {
+                      tachStart = line.substring(s, e)
+                      tachEnd = tachStart
+                      tachLast = v
+                    } else if (v != tachLast) {
+                      tachEnd = line.substring(s, e)
+                      tachLast = v
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -356,7 +389,12 @@ class DynonParser : DataLogParser {
     return ParsedDataLog(
       format = DataLogFormat.DATA_LOG_FORMAT_DYNON_SKYVIEW,
       parserVersion = version,
-      source = source,
+      source = source.copy(
+        airframe_hours = hobbsStart.orEmpty(),
+        airframe_hours_end = hobbsEnd.orEmpty(),
+        engine_hours = tachStart.orEmpty(),
+        engine_hours_end = tachEnd.orEmpty(),
+      ),
       start = start,
       startApproximate = recorded == null,
       utcOffsetMinutes = offsetMinutes,
@@ -377,6 +415,8 @@ class DynonParser : DataLogParser {
     val systemTimeColumn: Int,
     val latitudeColumn: Int,
     val longitudeColumn: Int,
+    val hobbsTimeColumn: Int,
+    val tachTimeColumn: Int,
   ) {
     val skip: BooleanArray = BooleanArray(names.size).also {
       for (c in listOf(
@@ -409,6 +449,8 @@ class DynonParser : DataLogParser {
           systemTimeColumn = names.indexOf(SYSTEM_TIME_NAME),
           latitudeColumn = names.indexOf(LATITUDE_NAME),
           longitudeColumn = names.indexOf(LONGITUDE_NAME),
+          hobbsTimeColumn = names.indexOf(HOBBS_TIME_NAME),
+          tachTimeColumn = names.indexOf(TACH_TIME_NAME),
         )
       }
     }
@@ -424,6 +466,8 @@ class DynonParser : DataLogParser {
     const val SYSTEM_TIME_NAME = "System Time"
     const val LATITUDE_NAME = "Latitude"
     const val LONGITUDE_NAME = "Longitude"
+    const val HOBBS_TIME_NAME = "Hobbs Time"
+    const val TACH_TIME_NAME = "Tach Time"
     const val POSITION_NAME = "Position"
 
     /** A SkyView marks an on/off channel `bool`; nothing else in the file uses that unit. */

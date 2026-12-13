@@ -94,14 +94,14 @@ internal fun viewerFacts(
       },
     source?.identity?.takeIf { it.isNotBlank() }
       ?.let { InfoFact(stringResource(Res.string.data_log_fact_identity), it) },
-    source?.airframe_hours?.takeIf { it.isNotBlank() }
+    formatHoursRange(source?.airframe_hours, source?.airframe_hours_end)
       ?.let {
         InfoFact(
           stringResource(Res.string.data_log_fact_airframe_hours),
           it
         )
       },
-    source?.engine_hours?.takeIf { it.isNotBlank() }
+    formatHoursRange(source?.engine_hours, source?.engine_hours_end)
       ?.let {
         InfoFact(
           stringResource(Res.string.data_log_fact_engine_hours),
@@ -109,4 +109,18 @@ internal fun viewerFacts(
         )
       },
   )
+}
+
+/**
+ * Formats a meter reading as a range (`"3.7–4.4"`) when a distinct end value was recorded,
+ * or as the single reading when only one end is present or both match.
+ */
+internal fun formatHoursRange(start: String?, end: String?): String? {
+  val s = start?.trim().orEmpty()
+  val e = end?.trim().orEmpty()
+  return when {
+    s.isEmpty() -> e.ifEmpty { null }
+    e.isEmpty() || e == s -> s
+    else -> "$s–$e"
+  }
 }

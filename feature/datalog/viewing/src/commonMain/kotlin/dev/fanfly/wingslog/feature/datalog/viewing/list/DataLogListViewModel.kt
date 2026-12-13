@@ -22,6 +22,7 @@ import dev.fanfly.wingslog.feature.datalog.model.chart.defaultLayout
 import dev.fanfly.wingslog.feature.datalog.model.chart.isPlottable
 import dev.fanfly.wingslog.feature.datalog.model.dataLogId
 import dev.fanfly.wingslog.feature.datalog.viewing.analytics.DataLogImportTelemetry
+import dev.fanfly.wingslog.feature.datalog.viewing.viewer.formatHoursRange
 import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
 import kotlinx.coroutines.delay
@@ -71,9 +72,6 @@ sealed interface DataLogListEvent {
   data object DeleteFailed : DataLogListEvent
 }
 
-/** One recorded series, as the preview pane lists it: its name and the unit it was recorded in. */
-data class DataLogSeriesChip(val name: String, val unit: String)
-
 /** The series the preview sketches: its name and up to [SKETCH_POINTS] values in 0..1, NaN for a gap. */
 data class SketchSeries(val name: String, val points: List<Float>)
 
@@ -89,9 +87,7 @@ data class Sketch(val series: SketchSeries?, val track: SketchTrack? = null)
  */
 data class DataLogPreview(
   val row: DataLogRow,
-  val sampleCount: Int,
-  val sampleRateHz: Float,
-  val series: List<DataLogSeriesChip>,
+  val airframeHours: String? = null,
   val sketch: Sketch? = null,
 )
 
@@ -337,9 +333,7 @@ fun DataLog.toDataLogRow(): DataLogRow {
 private fun DataLog.toPreview(sketch: Sketch?): DataLogPreview =
   DataLogPreview(
     row = toDataLogRow(),
-    sampleCount = sample_count,
-    sampleRateHz = sample_rate_hz,
-    series = series.map { DataLogSeriesChip(name = it.name, unit = it.unit) },
+    airframeHours = formatHoursRange(source?.airframe_hours, source?.airframe_hours_end),
     sketch = sketch,
   )
 
