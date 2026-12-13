@@ -191,6 +191,20 @@ class SqlDelightLocalBlobStore(
     }
   }
 
+  override suspend fun rearmRemoteMissing(id: BlobId): Boolean = writeLock.withLock {
+    val row = db.schemaQueries.selectBlobById(id.value)
+      .awaitAsOneOrNull()
+    if (row == null || row.remote_state != RemoteState.RemoteMissing) return@withLock false
+    db.schemaQueries.setBlobRemoteState(
+      remote_state = RemoteState.RemoteOnly,
+      remote_path = row.remote_path,
+      last_attempt_at = row.last_attempt_at,
+      upload_attempts = row.upload_attempts,
+      id = id.value,
+    )
+    true
+  }
+
   override suspend fun markFailedPermanent(id: BlobId, cause: Throwable) {
     val row = requireRow(id)
     require(row.remote_state == RemoteState.Uploading) {

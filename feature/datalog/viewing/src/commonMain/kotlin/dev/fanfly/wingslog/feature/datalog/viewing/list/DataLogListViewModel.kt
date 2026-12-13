@@ -173,7 +173,7 @@ class DataLogListViewModel(
       // pane — the facts come from the catalogue.
       delay(SKETCH_DELAY)
       if (selectedId.value != id) return@launch
-      val fetched = manager.ensureLocal(thingId, id)
+      val fetched = manager.ensureLocal(thingId, id, recheckMissing = true)
         .first { it !is DownloadState.Downloading }
       val sketch =
         if (fetched is DownloadState.Failed) Sketch(null) else manager.load(

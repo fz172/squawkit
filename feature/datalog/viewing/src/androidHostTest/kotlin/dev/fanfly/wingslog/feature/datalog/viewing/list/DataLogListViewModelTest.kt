@@ -368,7 +368,7 @@ class DataLogListViewModelTest {
     val id = DataLogId("a")
     logs.value = listOf(record)
     every { manager.observeOne(thingId, id) } returns flowOf(record)
-    every { manager.ensureLocal(thingId, id) } returns
+    every { manager.ensureLocal(thingId, id, any()) } returns
       flowOf(DownloadState.Downloading(0.5f), DownloadState.Done)
     coEvery { manager.load(thingId, id) } returns Result.success(seriesData())
     val vm = viewModel()
@@ -388,7 +388,7 @@ class DataLogListViewModelTest {
       val id = DataLogId("a")
       logs.value = listOf(record)
       every { manager.observeOne(thingId, id) } returns flowOf(record)
-      every { manager.ensureLocal(thingId, id) } returns
+      every { manager.ensureLocal(thingId, id, any()) } returns
         flowOf(DownloadState.Failed(IllegalStateException("offline")))
       val vm = viewModel()
       vm.uiState.first { !it.isLoading }

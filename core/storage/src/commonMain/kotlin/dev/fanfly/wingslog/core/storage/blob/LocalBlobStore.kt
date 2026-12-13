@@ -87,6 +87,17 @@ interface LocalBlobStore {
   suspend fun markRemoteMissing(id: BlobId, cause: Throwable)
 
   /**
+   * REMOTE_MISSING → REMOTE_ONLY, so the next scheduled download looks again. Returns whether the
+   * row moved; any other state (or no row) is left alone.
+   *
+   * A 404 does not always mean the bytes are lost: a record syncs ahead of its file, so a device
+   * that has not uploaded yet (Android waits for Wi-Fi by default) looks exactly like a deleted
+   * object. [markRemoteMissing] stays terminal for background work — this is only for a user
+   * explicitly opening the file, where one more request is the right price for finding it.
+   */
+  suspend fun rearmRemoteMissing(id: BlobId): Boolean
+
+  /**
    * Verify [bytes]'s sha256 matches [expectedSha256], write to disk, flip REMOTE_ONLY → SYNCED.
    * On mismatch returns [Result.failure] with [IntegrityError] and writes nothing — the row stays
    * REMOTE_ONLY so the caller can retry.

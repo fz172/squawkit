@@ -244,6 +244,10 @@ class StringSnapshotTest {
       "data_log_viewer_missing"
     ) { it.dataLogNoun.singular },
     frame(
+      "feature/datalog/sharedassets",
+      "data_log_viewer_unavailable_detail"
+    ) { it.dataLogNoun.singular },
+    frame(
       "feature/search/sharedassets",
       "filter_scope_open"
     ) { it.squawkNoun.plural },

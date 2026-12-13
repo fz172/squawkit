@@ -22,6 +22,7 @@ import dev.fanfly.wingslog.feature.attachment.model.DataLogRowInfo
 import dev.fanfly.wingslog.feature.attachment.model.DownloadState
 import dev.fanfly.wingslog.feature.attachment.model.PickedFile
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogCache
+import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogFileUnavailableException
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogImporter
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogManager
 import dev.fanfly.wingslog.feature.datalog.datamanager.DataLogParser
@@ -122,13 +123,17 @@ class DataLogManagerImpl(
 
   override fun ensureLocal(
     thingId: ThingId,
-    id: DataLogId
+    id: DataLogId,
+    recheckMissing: Boolean,
   ): Flow<DownloadState> = flow {
     val blobId = rawBlobId(thingId, id)
     if (blobId == null) {
       emit(DownloadState.Failed(NoSuchElementException("No data log $id")))
       return@flow
     }
+    // Once, before observing: the row lands back on REMOTE_ONLY, the download below runs, and a
+    // second 404 settles it on REMOTE_MISSING again — which this flow then reports, not re-arms.
+    if (recheckMissing) blobs.rearmRemoteMissing(blobId)
     emitAll(
       blobs.observe(blobId)
         .distinctUntilChanged { a, b -> a?.remoteState == b?.remoteState }
@@ -142,8 +147,7 @@ class DataLogManagerImpl(
           when (ref?.remoteState) {
             RemoteState.Synced, RemoteState.LocalOnly, RemoteState.Uploading -> DownloadState.Done
             RemoteState.RemoteOnly, null -> DownloadState.Downloading(0f)
-            RemoteState.RemoteMissing ->
-              DownloadState.Failed(Exception("This data log's file is no longer available."))
+            RemoteState.RemoteMissing -> DownloadState.Failed(DataLogFileUnavailableException())
           }
         },
     )
