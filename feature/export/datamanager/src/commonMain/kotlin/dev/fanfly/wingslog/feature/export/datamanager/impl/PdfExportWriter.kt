@@ -1,6 +1,8 @@
 package dev.fanfly.wingslog.feature.export.datamanager.impl
 
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Pure-Kotlin PDF renderer for the per-thing export document.
@@ -26,146 +28,556 @@ private class PdfLayoutEngine(
   fun render(): List<String> {
     startNewPage()
     drawDocumentHeader()
+    drawHighlights()
     document.summarySections.forEach { drawSummarySection(it) }
     document.tableSections.forEach { drawTableSection(it) }
     finishPage()
+    stampFooters()
     return pages.map { it.commands.toString() }
   }
 
   private fun drawDocumentHeader() {
+    val logoSize = if (document.showLogo) LOGO_SIZE else 0f
+    val textLeft = if (document.showLogo) PAGE_MARGIN + logoSize + 12f else PAGE_MARGIN
+    val metaLines = buildList {
+      val appTag = document.appName.trim().uppercase()
+      if (appTag.isNotEmpty() && (document.showLogo || document.headerMeta.isNotBlank())) {
+        add(appTag)
+      }
+      if (document.headerMeta.isNotBlank()) {
+        add(document.headerMeta)
+      }
+    }
+    val metaWidth = if (metaLines.isNotEmpty()) 210f else 0f
+    val titleMaxWidth = (CONTENT_WIDTH - (textLeft - PAGE_MARGIN) - metaWidth - 10f)
+      .coerceAtLeast(180f)
     val titleLines =
-      wrapText(document.title, CONTENT_WIDTH, TITLE_FONT_SIZE, bold = true)
+      wrapText(document.title, titleMaxWidth, TITLE_FONT_SIZE, bold = true)
     val subtitleLines =
-      wrapText(document.subtitle, CONTENT_WIDTH, BODY_FONT_SIZE, bold = false)
-    val requiredHeight = titleLines.height(TITLE_FONT_SIZE) +
-      subtitleLines.height(BODY_FONT_SIZE) +
-      SECTION_GAP
-    ensureSpace(requiredHeight)
+      wrapText(document.subtitle, titleMaxWidth, SUBTITLE_FONT_SIZE, bold = false)
+    val textHeight = titleLines.height(TITLE_FONT_SIZE) + 4f + subtitleLines.height(SUBTITLE_FONT_SIZE)
+    val blockHeight = max(logoSize, textHeight)
+
+    ensureSpace(blockHeight + HEADER_RULE_GAP + SECTION_GAP)
+
+    if (document.showLogo) {
+      drawSquawkItVectorLogo(x = PAGE_MARGIN, top = cursorY, size = logoSize)
+    }
+
     page.drawTextLines(
-      x = PAGE_MARGIN,
+      x = textLeft,
       top = cursorY,
       lines = titleLines,
       font = PdfFont.BOLD,
       fontSize = TITLE_FONT_SIZE,
+      color = PdfColor.BRAND_NAVY,
     )
-    cursorY += titleLines.height(TITLE_FONT_SIZE) + 6f
     page.drawTextLines(
-      x = PAGE_MARGIN,
-      top = cursorY,
+      x = textLeft,
+      top = cursorY + titleLines.height(TITLE_FONT_SIZE) + 4f,
       lines = subtitleLines,
       font = PdfFont.REGULAR,
-      fontSize = BODY_FONT_SIZE,
+      fontSize = SUBTITLE_FONT_SIZE,
       color = PdfColor.TEXT_MUTED,
     )
-    cursorY += subtitleLines.height(BODY_FONT_SIZE) + SECTION_GAP
+
+    if (metaLines.isNotEmpty()) {
+      var metaTop = cursorY + 2f
+      metaLines.forEachIndexed { idx, line ->
+        val isTag = idx == 0 && document.appName.isNotBlank()
+        val font = if (isTag) PdfFont.BOLD else PdfFont.REGULAR
+        val fontSize = if (isTag) 8.5f else 8f
+        val color = if (isTag) PdfColor.ACCENT_BLUE else PdfColor.TEXT_MUTED
+        val lineWidth = estimateTextWidth(line, fontSize, bold = isTag)
+        val x = (PAGE_MARGIN + CONTENT_WIDTH - lineWidth).coerceAtLeast(textLeft + titleMaxWidth)
+        page.drawTextLines(
+          x = x,
+          top = metaTop,
+          lines = listOf(line),
+          font = font,
+          fontSize = fontSize,
+          color = color,
+        )
+        metaTop += fontSize * LINE_HEIGHT_MULTIPLIER + 2f
+      }
+    }
+
+    cursorY += blockHeight + HEADER_RULE_GAP
+    // Two-tone cover divider: warm gold accent bar fading into hairline rule.
+    val goldWidth = min(96f, CONTENT_WIDTH * 0.2f)
+    page.drawLine(
+      startX = PAGE_MARGIN,
+      startY = cursorY,
+      endX = PAGE_MARGIN + goldWidth,
+      endY = cursorY,
+      color = PdfColor.ACCENT_GOLD,
+      lineWidth = 1.8f,
+    )
+    page.drawLine(
+      startX = PAGE_MARGIN + goldWidth,
+      startY = cursorY,
+      endX = PAGE_MARGIN + CONTENT_WIDTH,
+      endY = cursorY,
+      color = PdfColor.BORDER,
+      lineWidth = 0.7f,
+    )
+    cursorY += SECTION_GAP
+  }
+
+  /**
+   * Renders the 3-layer isometric record stack from the SquawkIt launcher vector icon inside a
+   * soft vellum badge. All coordinates stay pure vector PDF primitives (WinAnsi/ASCII).
+   */
+  private fun drawSquawkItVectorLogo(x: Float, top: Float, size: Float) {
+    // Soft badge background and subtle border.
+    page.fillRoundedRect(
+      x = x,
+      top = top,
+      width = size,
+      height = size,
+      radius = 6f,
+      color = PdfColor.LOGO_BG,
+    )
+    page.strokeRoundedRect(
+      x = x,
+      top = top,
+      width = size,
+      height = size,
+      radius = 6f,
+      color = PdfColor.BORDER,
+      lineWidth = 0.7f,
+    )
+
+    val scale = (size / 1024f) * 0.78f
+    val centerX = x + size / 2f
+    val centerTop = top + size / 2f
+    fun mapPt(svgX: Float, svgY: Float): Pair<Float, Float> {
+      val px = centerX + (svgX - 512f) * scale
+      val pTop = centerTop + (svgY - 512f) * scale
+      return px to pTop
+    }
+
+    fun diamond(cy: Float): List<Pair<Float, Float>> = listOf(
+      mapPt(512f, cy - 130f),
+      mapPt(762f, cy),
+      mapPt(512f, cy + 130f),
+      mapPt(262f, cy),
+    )
+
+    val strokeW = (40f * scale).coerceAtLeast(1.1f)
+    // Bottom slate shadow + bright royal blue face.
+    page.drawPolygon(diamond(664f), fill = PdfColor.LOGO_BOTTOM_DARK, stroke = PdfColor.LOGO_BOTTOM_DARK, lineWidth = strokeW)
+    page.drawPolygon(diamond(626f), fill = PdfColor.LOGO_BOTTOM_FACE, stroke = PdfColor.LOGO_BOTTOM_FACE, lineWidth = strokeW)
+    // Clipped subtle shadow cast by middle layer onto bottom layer.
+    page.drawClippedPolygonShadow(
+      clipPts = diamond(626f),
+      shadowPts = diamond(568f),
+      shadowColor = PdfColor.LOGO_BOTTOM_SHADOW,
+      lineWidth = strokeW,
+    )
+    // Middle sky-blue base + face.
+    page.drawPolygon(diamond(550f), fill = PdfColor.LOGO_MID_DARK, stroke = PdfColor.LOGO_MID_DARK, lineWidth = strokeW)
+    page.drawPolygon(diamond(512f), fill = PdfColor.LOGO_MID_FACE, stroke = PdfColor.LOGO_MID_FACE, lineWidth = strokeW)
+    // Clipped subtle shadow cast by top gold layer onto middle layer.
+    page.drawClippedPolygonShadow(
+      clipPts = diamond(512f),
+      shadowPts = diamond(454f),
+      shadowColor = PdfColor.LOGO_MID_SHADOW,
+      lineWidth = strokeW,
+    )
+    // Top amber/gold edge + vellum-gold face.
+    page.drawPolygon(diamond(436f), fill = PdfColor.LOGO_TOP_DARK, stroke = PdfColor.LOGO_TOP_DARK, lineWidth = strokeW)
+    page.drawPolygon(diamond(398f), fill = PdfColor.ACCENT_GOLD, stroke = PdfColor.ACCENT_GOLD, lineWidth = strokeW)
+  }
+
+  private fun drawHighlights() {
+    val tiles = document.highlights
+    if (tiles.isEmpty()) return
+    val gap = 8f
+    val tileWidth = (CONTENT_WIDTH - gap * (tiles.size - 1)) / tiles.size
+    val tileHeight = KPI_TILE_HEIGHT
+    ensureSpace(tileHeight + SECTION_GAP)
+
+    tiles.forEachIndexed { index, tile ->
+      val tx = PAGE_MARGIN + index * (tileWidth + gap)
+      val fillColor = when (tile.accent) {
+        PdfMetricAccent.PRIMARY -> PdfColor.KPI_PRIMARY_FILL
+        PdfMetricAccent.WARNING -> PdfColor.KPI_WARNING_FILL
+        PdfMetricAccent.NEUTRAL -> PdfColor.CARD_FILL
+      }
+      val valueColor = when (tile.accent) {
+        PdfMetricAccent.PRIMARY -> PdfColor.ACCENT_BLUE
+        PdfMetricAccent.WARNING -> PdfColor.KPI_WARNING_TEXT
+        PdfMetricAccent.NEUTRAL -> PdfColor.BRAND_NAVY
+      }
+      val accentBarColor = when (tile.accent) {
+        PdfMetricAccent.PRIMARY -> PdfColor.ACCENT_BLUE
+        PdfMetricAccent.WARNING -> PdfColor.KPI_WARNING_ACCENT
+        PdfMetricAccent.NEUTRAL -> null
+      }
+      page.fillRect(tx, cursorY, tileWidth, tileHeight, fillColor)
+      page.strokeRect(tx, cursorY, tileWidth, tileHeight, PdfColor.BORDER, lineWidth = 0.7f)
+      if (accentBarColor != null) {
+        page.fillRect(tx, cursorY, tileWidth, 2.2f, accentBarColor)
+      }
+
+      val innerWidth = (tileWidth - 16f).coerceAtLeast(32f)
+      val labelLines = wrapText(tile.label, innerWidth, 7.6f, bold = true).take(1)
+      page.drawTextLines(
+        x = tx + 8f,
+        top = cursorY + 7f,
+        lines = labelLines,
+        font = PdfFont.BOLD,
+        fontSize = 7.6f,
+        color = PdfColor.TEXT_MUTED,
+      )
+
+      val valueText = tile.value.ifBlank { "-" }
+      val valueFontSize = fitFontSize(
+        text = valueText,
+        maxWidth = innerWidth,
+        preferred = 13f,
+        minSize = 9.2f,
+        bold = true,
+      )
+      page.drawTextLines(
+        x = tx + 8f,
+        top = cursorY + 18.5f,
+        lines = listOf(normalizeForPdf(valueText)),
+        font = PdfFont.BOLD,
+        fontSize = valueFontSize,
+        color = valueColor,
+      )
+    }
+    cursorY += tileHeight + SECTION_GAP
+  }
+
+  private fun fitFontSize(
+    text: String,
+    maxWidth: Float,
+    preferred: Float,
+    minSize: Float,
+    bold: Boolean,
+  ): Float {
+    var size = preferred
+    while (size > minSize && estimateTextWidth(text, size, bold) > maxWidth) {
+      size -= 0.7f
+    }
+    return size.coerceAtLeast(minSize)
   }
 
   private fun drawSummarySection(section: PdfSummarySection) {
+    if (section.layout == PdfCardLayout.GRID && section.cards.isNotEmpty()) {
+      drawGridSummarySection(section)
+      return
+    }
     val firstCardHeight = section.cards.firstOrNull()
-      ?.let { estimateCardHeight(it) + CARD_GAP }
+      ?.let { estimateCardHeight(it, CONTENT_WIDTH, compact = false) + CARD_GAP }
       ?: 0f
     val titleHeight = sectionTitleHeight(section.title)
-    if (titleHeight + firstCardHeight <= PAGE_HEIGHT - PAGE_MARGIN * 2) {
+    if (titleHeight + firstCardHeight <= usablePageHeight()) {
       ensureSpace(titleHeight + firstCardHeight)
     }
     drawSectionTitle(section.title)
     section.cards.forEach { card ->
-      val cardHeight = estimateCardHeight(card)
+      val cardHeight = estimateCardHeight(card, CONTENT_WIDTH, compact = false)
       ensureSpace(cardHeight + CARD_GAP)
-      drawSummaryCard(card)
+      drawSummaryCard(
+        card = card,
+        x = PAGE_MARGIN,
+        width = CONTENT_WIDTH,
+        cardHeight = cardHeight,
+        compact = false,
+      )
       cursorY += cardHeight + CARD_GAP
     }
     cursorY += SECTION_GAP - CARD_GAP
   }
 
-  private fun drawSummaryCard(card: PdfSummaryCard) {
-    val cardHeight = estimateCardHeight(card)
+  private fun drawGridSummarySection(section: PdfSummarySection) {
+    val rows = buildGridRows(section)
+    if (rows.isEmpty()) return
+
+    val titleHeight = sectionTitleHeight(section.title)
+    val firstRowHeight = rows.first().let { row ->
+      row.cards.maxOf { card -> estimateCardHeight(card, row.slotWidth, compact = true) }
+    }
+    if (titleHeight + firstRowHeight + CARD_GAP <= usablePageHeight()) {
+      ensureSpace(titleHeight + firstRowHeight + CARD_GAP)
+    }
+    drawSectionTitle(section.title)
+
+    rows.forEach { row ->
+      val rowHeight = row.cards.maxOf { card ->
+        estimateCardHeight(card, row.slotWidth, compact = true)
+      }
+      if (!hasSpace(rowHeight)) {
+        startNewPage()
+        drawSectionTitle("${section.title} (cont.)")
+      }
+      if (row.nestLevel > 0) {
+        val barX = PAGE_MARGIN + row.indent - NEST_BAR_OFFSET
+        page.fillRect(
+          x = barX,
+          top = cursorY,
+          width = 2.2f,
+          height = rowHeight,
+          color = PdfColor.ACCENT_BLUE_SOFT,
+        )
+      }
+      row.cards.forEachIndexed { colIndex, card ->
+        val cardX = PAGE_MARGIN + row.indent + colIndex * (row.slotWidth + CARD_GAP)
+        drawSummaryCard(
+          card = card,
+          x = cardX,
+          width = row.slotWidth,
+          cardHeight = rowHeight,
+          compact = true,
+        )
+      }
+      cursorY += rowHeight + CARD_GAP
+    }
+    cursorY += SECTION_GAP - CARD_GAP
+  }
+
+  private data class GridCardRow(
+    val cards: List<PdfSummaryCard>,
+    val nestLevel: Int,
+    val indent: Float,
+    val slotWidth: Float,
+  )
+
+  private fun buildGridRows(section: PdfSummarySection): List<GridCardRow> {
+    val runs = mutableListOf<List<PdfSummaryCard>>()
+    section.cards.forEach { card ->
+      val prevRun = runs.lastOrNull()
+      val prev = prevRun?.firstOrNull()
+      if (prev != null &&
+        !prev.fullWidth &&
+        !card.fullWidth &&
+        prev.nestLevel == card.nestLevel &&
+        prev.groupKey == card.groupKey
+      ) {
+        runs[runs.lastIndex] = prevRun + card
+      } else {
+        runs += listOf(card)
+      }
+    }
+
+    return runs.flatMap { run ->
+      val nestLevel = run.first().nestLevel.coerceIn(0, 3)
+      val indent = nestLevel * NEST_INDENT
+      val availWidth = CONTENT_WIDTH - indent
+      val isExplicitFullWidth = run.size == 1 && run.first().fullWidth
+      var cols = if (isExplicitFullWidth) 1 else min(section.maxColumns.coerceAtLeast(1), run.size)
+      while (cols > 1 && availWidth < cols * MIN_GRID_CARD_WIDTH + (cols - 1) * CARD_GAP) {
+        cols -= 1
+      }
+      if (cols >= 3) {
+        val hasLongValue = run.any { card ->
+          card.rows.any { row ->
+            row.value.length > 34 || (row.label.length + row.value.length) > 46
+          }
+        }
+        if (hasLongValue) cols = 2
+      }
+
+      val slotWidth = when {
+        isExplicitFullWidth -> availWidth
+        run.size == 1 && section.maxColumns >= 2 -> {
+          val single = run.single()
+          val hasLongContent = (single.title?.length ?: 0) > 40 ||
+            single.rows.any { row -> row.label.length + row.value.length > 44 }
+          if (hasLongContent) availWidth else min(availWidth, (availWidth - CARD_GAP) / 2f)
+        }
+        else -> (availWidth - (cols - 1) * CARD_GAP) / cols
+      }
+
+      run.chunked(cols).map { chunk ->
+        GridCardRow(
+          cards = chunk,
+          nestLevel = nestLevel,
+          indent = indent,
+          slotWidth = slotWidth,
+        )
+      }
+    }
+  }
+
+  private fun drawSummaryCard(
+    card: PdfSummaryCard,
+    x: Float,
+    width: Float,
+    cardHeight: Float,
+    compact: Boolean,
+  ) {
+    val padding = if (compact) COMPACT_CARD_PADDING else CARD_PADDING
+    val titleFontSize = if (compact) 9.6f else BODY_FONT_SIZE
+    val titleGap = if (compact) 6f else 8f
+    val rowGap = if (compact) 4.2f else 6f
+
     page.fillRect(
-      x = PAGE_MARGIN,
+      x = x,
       top = cursorY,
-      width = CONTENT_WIDTH,
+      width = width,
       height = cardHeight,
       color = PdfColor.CARD_FILL,
     )
     page.strokeRect(
-      x = PAGE_MARGIN,
+      x = x,
       top = cursorY,
-      width = CONTENT_WIDTH,
+      width = width,
       height = cardHeight,
       color = PdfColor.BORDER,
-      lineWidth = 0.8f,
+      lineWidth = 0.75f,
     )
-    var y = cursorY + CARD_PADDING
+    var y = cursorY + padding
     card.title?.takeIf { it.isNotBlank() }
       ?.let { title ->
         val lines = wrapText(
           title,
-          CONTENT_WIDTH - CARD_PADDING * 2,
-          BODY_FONT_SIZE,
-          bold = true
+          width - padding * 2,
+          titleFontSize,
+          bold = true,
         )
         page.drawTextLines(
-          x = PAGE_MARGIN + CARD_PADDING,
+          x = x + padding,
           top = y,
           lines = lines,
           font = PdfFont.BOLD,
-          fontSize = BODY_FONT_SIZE,
+          fontSize = titleFontSize,
+          color = PdfColor.BRAND_NAVY,
         )
         if (card.rows.isNotEmpty()) {
-          y += lines.height(BODY_FONT_SIZE) + 8f
+          y += lines.height(titleFontSize) + titleGap
           page.drawLine(
-            startX = PAGE_MARGIN + CARD_PADDING,
-            startY = y - 3f,
-            endX = PAGE_MARGIN + CONTENT_WIDTH - CARD_PADDING,
-            endY = y - 3f,
+            startX = x + padding,
+            startY = y - 2.5f,
+            endX = x + width - padding,
+            endY = y - 2.5f,
             color = PdfColor.BORDER,
             lineWidth = 0.6f,
           )
         }
       }
     card.rows.forEachIndexed { index, row ->
-      y += drawSummaryRow(y, row)
-      if (index != card.rows.lastIndex) y += 6f
+      y += drawSummaryRow(
+        cardX = x,
+        cardWidth = width,
+        top = y,
+        row = row,
+        compact = compact,
+      )
+      if (index != card.rows.lastIndex) y += rowGap
     }
   }
 
-  private fun drawSummaryRow(top: Float, row: PdfSummaryRow): Float {
-    val labelWidth = 152f
-    val valueWidth = CONTENT_WIDTH - CARD_PADDING * 3 - labelWidth
+  private fun drawSummaryRow(
+    cardX: Float,
+    cardWidth: Float,
+    top: Float,
+    row: PdfSummaryRow,
+    compact: Boolean,
+  ): Float {
+    val padding = if (compact) COMPACT_CARD_PADDING else CARD_PADDING
+    val labelFontSize = if (compact) 8.2f else LABEL_FONT_SIZE
+    val valueFontSize = if (compact) 8.8f else BODY_FONT_SIZE
+    val colGap = if (compact) 8f else padding
+    val innerWidth = (cardWidth - padding * 2 - colGap).coerceAtLeast(60f)
+    val labelWidth = summaryLabelWidth(innerWidth, cardWidth, compact)
+    val valueWidth = (innerWidth - labelWidth).coerceAtLeast(40f)
     val labelLines =
-      wrapText(row.label, labelWidth, LABEL_FONT_SIZE, bold = true)
+      wrapText(row.label, labelWidth, labelFontSize, bold = true)
     val valueLines = wrapText(
       row.value.ifBlank { " " },
       valueWidth,
-      BODY_FONT_SIZE,
-      bold = false
+      valueFontSize,
+      bold = false,
     )
     val rowHeight = max(
-      labelLines.height(LABEL_FONT_SIZE),
-      valueLines.height(BODY_FONT_SIZE),
+      labelLines.height(labelFontSize),
+      valueLines.height(valueFontSize),
     )
     page.drawTextLines(
-      x = PAGE_MARGIN + CARD_PADDING,
+      x = cardX + padding,
       top = top,
       lines = labelLines,
       font = PdfFont.BOLD,
-      fontSize = LABEL_FONT_SIZE,
+      fontSize = labelFontSize,
       color = PdfColor.TEXT_MUTED,
     )
     page.drawTextLines(
-      x = PAGE_MARGIN + CARD_PADDING * 2 + labelWidth,
+      x = cardX + padding + labelWidth + colGap,
       top = top,
       lines = valueLines,
       font = PdfFont.REGULAR,
-      fontSize = BODY_FONT_SIZE,
+      fontSize = valueFontSize,
+      color = PdfColor.TEXT,
     )
     return rowHeight
   }
 
+  private fun estimateCardHeight(
+    card: PdfSummaryCard,
+    cardWidth: Float,
+    compact: Boolean,
+  ): Float {
+    val padding = if (compact) COMPACT_CARD_PADDING else CARD_PADDING
+    val titleFontSize = if (compact) 9.6f else BODY_FONT_SIZE
+    val titleGap = if (compact) 6f else 8f
+    val rowGap = if (compact) 4.2f else 6f
+    val labelFontSize = if (compact) 8.2f else LABEL_FONT_SIZE
+    val valueFontSize = if (compact) 8.8f else BODY_FONT_SIZE
+    val colGap = if (compact) 8f else padding
+    val innerWidth = (cardWidth - padding * 2 - colGap).coerceAtLeast(60f)
+    val labelWidth = summaryLabelWidth(innerWidth, cardWidth, compact)
+    val valueWidth = (innerWidth - labelWidth).coerceAtLeast(40f)
+
+    var height = padding * 2
+    card.title?.takeIf { it.isNotBlank() }
+      ?.let { title ->
+        height += wrapText(
+          title,
+          cardWidth - padding * 2,
+          titleFontSize,
+          bold = true,
+        )
+          .height(titleFontSize) + if (card.rows.isNotEmpty()) titleGap else 0f
+      }
+    card.rows.forEachIndexed { index, row ->
+      val labelHeight =
+        wrapText(row.label, labelWidth, labelFontSize, bold = true)
+          .height(labelFontSize)
+      val valueHeight = wrapText(
+        row.value.ifBlank { " " },
+        valueWidth,
+        valueFontSize,
+        bold = false,
+      )
+        .height(valueFontSize)
+      height += max(labelHeight, valueHeight)
+      if (index != card.rows.lastIndex) height += rowGap
+    }
+    return height
+  }
+
+  private fun summaryLabelWidth(
+    innerWidth: Float,
+    cardWidth: Float,
+    compact: Boolean,
+  ): Float =
+    if (compact) {
+      val cap = if (cardWidth >= 320f) 148f else 94f
+      min(cap, innerWidth * 0.45f)
+    } else {
+      min(152f, innerWidth * 0.42f)
+    }
+
   private fun drawTableSection(section: PdfTableSection) {
-    if (section.rows.isEmpty()) return
-    val bodyRows = section.rows.drop(1)
-    val profile = buildPdfTableProfile(section.rows.first())
+    val effectiveRows = pruneEmptyTableColumns(section.rows)
+    if (effectiveRows.isEmpty()) return
+    val bodyRows = effectiveRows.drop(1)
+    val profile = buildPdfTableProfile(effectiveRows.first())
     val header = profile.headerLabels
     val columnWidths = profile.columnWidths
     val headerHeight =
@@ -178,7 +590,7 @@ private class PdfLayoutEngine(
     ensureSpace(sectionTitleHeight(section.title) + headerHeight + ROW_GAP)
     drawSectionTitle(section.title)
     drawTableHeader(header, columnWidths, profile.headerFontSize)
-    bodyRows.forEach { row ->
+    bodyRows.forEachIndexed { rowIndex, row ->
       val rowHeight =
         estimateTableRowHeight(
           row,
@@ -190,6 +602,15 @@ private class PdfLayoutEngine(
         startNewPage()
         drawSectionTitle("${section.title} (cont.)")
         drawTableHeader(header, columnWidths, profile.headerFontSize)
+      }
+      if (rowIndex % 2 == 1) {
+        page.fillRect(
+          x = PAGE_MARGIN,
+          top = cursorY,
+          width = CONTENT_WIDTH,
+          height = rowHeight,
+          color = PdfColor.ROW_ALT_FILL,
+        )
       }
       drawTableRow(
         row = row,
@@ -249,42 +670,11 @@ private class PdfLayoutEngine(
         lines = lines,
         font = if (header) PdfFont.BOLD else PdfFont.REGULAR,
         fontSize = fontSize,
-        color = if (header) PdfColor.TEXT else PdfColor.TEXT,
+        color = PdfColor.TEXT,
       )
       x += width
     }
     cursorY += height + ROW_GAP
-  }
-
-  private fun estimateCardHeight(card: PdfSummaryCard): Float {
-    val labelWidth = 134f
-    val valueWidth = CONTENT_WIDTH - CARD_PADDING * 3 - labelWidth
-    var height = CARD_PADDING * 2
-    card.title?.takeIf { it.isNotBlank() }
-      ?.let { title ->
-        height += wrapText(
-          title,
-          CONTENT_WIDTH - CARD_PADDING * 2,
-          BODY_FONT_SIZE,
-          bold = true
-        )
-          .height(BODY_FONT_SIZE) + if (card.rows.isNotEmpty()) 8f else 0f
-      }
-    card.rows.forEachIndexed { index, row ->
-      val labelHeight =
-        wrapText(row.label, labelWidth, LABEL_FONT_SIZE, bold = true)
-          .height(LABEL_FONT_SIZE)
-      val valueHeight = wrapText(
-        row.value.ifBlank { " " },
-        valueWidth,
-        BODY_FONT_SIZE,
-        bold = false
-      )
-        .height(BODY_FONT_SIZE)
-      height += max(labelHeight, valueHeight)
-      if (index != card.rows.lastIndex) height += 6f
-    }
-    return height
   }
 
   private fun estimateTableRowHeight(
@@ -317,6 +707,7 @@ private class PdfLayoutEngine(
       lines = lines,
       font = PdfFont.BOLD,
       fontSize = SECTION_FONT_SIZE,
+      color = PdfColor.BRAND_NAVY,
     )
     cursorY += requiredHeight
   }
@@ -325,6 +716,65 @@ private class PdfLayoutEngine(
     wrapText(title, CONTENT_WIDTH, SECTION_FONT_SIZE, bold = true).height(
       SECTION_FONT_SIZE
     ) + 8f
+
+  private fun stampFooters() {
+    val totalPages = pages.size
+    if (totalPages == 0) return
+    val ruleTop = PAGE_HEIGHT - PAGE_MARGIN - FOOTER_HEIGHT + 4f
+    val textTop = ruleTop + 6f
+    val leftLabel = listOf(document.appName, document.title, document.headerMeta)
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+      .joinToString(" · ")
+    val maxLeftWidth = CONTENT_WIDTH - 96f
+
+    pages.forEachIndexed { index, canvas ->
+      canvas.drawLine(
+        startX = PAGE_MARGIN,
+        startY = ruleTop,
+        endX = PAGE_MARGIN + CONTENT_WIDTH,
+        endY = ruleTop,
+        color = PdfColor.BORDER,
+        lineWidth = 0.5f,
+      )
+      if (leftLabel.isNotEmpty()) {
+        val leftText = ellipsizeText(leftLabel, maxLeftWidth, FOOTER_FONT_SIZE, bold = false)
+        canvas.drawTextLines(
+          x = PAGE_MARGIN,
+          top = textTop,
+          lines = listOf(leftText),
+          font = PdfFont.REGULAR,
+          fontSize = FOOTER_FONT_SIZE,
+          color = PdfColor.TEXT_MUTED,
+        )
+      }
+      val pageLabel = "Page ${index + 1} of $totalPages"
+      val pageLabelWidth = estimateTextWidth(pageLabel, FOOTER_FONT_SIZE, bold = true)
+      canvas.drawTextLines(
+        x = PAGE_MARGIN + CONTENT_WIDTH - pageLabelWidth,
+        top = textTop,
+        lines = listOf(pageLabel),
+        font = PdfFont.BOLD,
+        fontSize = FOOTER_FONT_SIZE,
+        color = PdfColor.TEXT_MUTED,
+      )
+    }
+  }
+
+  private fun ellipsizeText(
+    text: String,
+    maxWidth: Float,
+    fontSize: Float,
+    bold: Boolean,
+  ): String {
+    if (estimateTextWidth(text, fontSize, bold) <= maxWidth) return text
+    val ellipsis = "..."
+    var end = text.length
+    while (end > 0 && estimateTextWidth(text.substring(0, end) + ellipsis, fontSize, bold) > maxWidth) {
+      end -= 1
+    }
+    return if (end <= 0) "" else text.substring(0, end).trimEnd() + ellipsis
+  }
 
   private fun startNewPage() {
     if (page.commands.isNotEmpty()) finishPage()
@@ -341,7 +791,10 @@ private class PdfLayoutEngine(
   }
 
   private fun hasSpace(height: Float): Boolean =
-    cursorY + height <= PAGE_HEIGHT - PAGE_MARGIN
+    cursorY + height <= PAGE_HEIGHT - PAGE_MARGIN - FOOTER_HEIGHT
+
+  private fun usablePageHeight(): Float =
+    PAGE_HEIGHT - PAGE_MARGIN * 2 - FOOTER_HEIGHT
 
   private fun wrapText(
     text: String,
@@ -429,6 +882,22 @@ private class PdfLayoutEngine(
 
   private fun List<String>.height(fontSize: Float): Float =
     size * (fontSize * LINE_HEIGHT_MULTIPLIER)
+}
+
+/**
+ * Removes columns whose body cells are completely blank across all rows of a populated table.
+ * Empty schema-only tables (header row with zero body rows) keep all columns intact.
+ */
+internal fun pruneEmptyTableColumns(rows: List<List<String>>): List<List<String>> {
+  if (rows.size <= 1) return rows
+  val columnCount = rows.maxOfOrNull { it.size } ?: return rows
+  if (columnCount == 0) return rows
+  val bodyRows = rows.drop(1)
+  val keptIndices = (0 until columnCount).filter { col ->
+    bodyRows.any { row -> row.getOrElse(col) { "" }.isNotBlank() }
+  }
+  if (keptIndices.isEmpty() || keptIndices.size == columnCount) return rows
+  return rows.map { row -> keptIndices.map { col -> row.getOrElse(col) { "" } } }
 }
 
 private object SimplePdfFileWriter {
@@ -568,6 +1037,91 @@ private class PdfPageCanvas {
     )
   }
 
+  fun fillRoundedRect(
+    x: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radius: Float,
+    color: PdfColor,
+  ) {
+    commands.append("q ${color.fillCommand()} ")
+    appendRoundedRectPath(x, top, width, height, radius)
+    commands.append(" f Q\n")
+  }
+
+  fun strokeRoundedRect(
+    x: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radius: Float,
+    color: PdfColor,
+    lineWidth: Float,
+  ) {
+    commands.append("q ${format(lineWidth)} w ${color.strokeCommand()} ")
+    appendRoundedRectPath(x, top, width, height, radius)
+    commands.append(" S Q\n")
+  }
+
+  private fun appendRoundedRectPath(
+    x: Float,
+    top: Float,
+    width: Float,
+    height: Float,
+    radius: Float,
+  ) {
+    val r = min(radius, min(width, height) / 2f)
+    val k = r * 0.55228475f
+    val x0 = x
+    val x1 = x + width
+    val yBottom = PAGE_HEIGHT - top - height
+    val yTop = PAGE_HEIGHT - top
+    commands.append("${format(x0 + r)} ${format(yBottom)} m ")
+    commands.append("${format(x1 - r)} ${format(yBottom)} l ")
+    commands.append("${format(x1 - r + k)} ${format(yBottom)} ${format(x1)} ${format(yBottom + r - k)} ${format(x1)} ${format(yBottom + r)} c ")
+    commands.append("${format(x1)} ${format(yTop - r)} l ")
+    commands.append("${format(x1)} ${format(yTop - r + k)} ${format(x1 - r + k)} ${format(yTop)} ${format(x1 - r)} ${format(yTop)} c ")
+    commands.append("${format(x0 + r)} ${format(yTop)} l ")
+    commands.append("${format(x0 + r - k)} ${format(yTop)} ${format(x0)} ${format(yTop - r + k)} ${format(x0)} ${format(yTop - r)} c ")
+    commands.append("${format(x0)} ${format(yBottom + r)} l ")
+    commands.append("${format(x0)} ${format(yBottom + r - k)} ${format(x0 + r - k)} ${format(yBottom)} ${format(x0 + r)} ${format(yBottom)} c h")
+  }
+
+  fun drawPolygon(
+    points: List<Pair<Float, Float>>,
+    fill: PdfColor,
+    stroke: PdfColor,
+    lineWidth: Float,
+  ) {
+    if (points.size < 3) return
+    commands.append("q 1 j ${format(lineWidth)} w ${fill.fillCommand()} ${stroke.strokeCommand()} ")
+    appendPolygonPath(points)
+    commands.append(" B Q\n")
+  }
+
+  fun drawClippedPolygonShadow(
+    clipPts: List<Pair<Float, Float>>,
+    shadowPts: List<Pair<Float, Float>>,
+    shadowColor: PdfColor,
+    lineWidth: Float,
+  ) {
+    if (clipPts.size < 3 || shadowPts.size < 3) return
+    commands.append("q 1 j ")
+    appendPolygonPath(clipPts)
+    commands.append(" W n ${format(lineWidth)} w ${shadowColor.fillCommand()} ${shadowColor.strokeCommand()} ")
+    appendPolygonPath(shadowPts)
+    commands.append(" B Q\n")
+  }
+
+  private fun appendPolygonPath(points: List<Pair<Float, Float>>) {
+    points.forEachIndexed { idx, (px, pTop) ->
+      val op = if (idx == 0) "m" else "l"
+      commands.append("${format(px)} ${format(PAGE_HEIGHT - pTop)} $op ")
+    }
+    commands.append("h")
+  }
+
   fun drawLine(
     startX: Float,
     startY: Float,
@@ -588,9 +1142,10 @@ private class PdfPageCanvas {
     )
   }
 
-  private fun format(value: Float): String =
-    value.toString()
-      .removeSuffix(".0")
+  private fun format(value: Float): String {
+    val rounded = (value * 1000f).roundToInt() / 1000f
+    return rounded.toString().removeSuffix(".0")
+  }
 }
 
 private val ENGINE_NUMBERED_TIME_REGEX = Regex("^Engine (\\d+) Time$")
@@ -849,8 +1404,10 @@ private data class PdfColor(
   fun strokeCommand(): String =
     "${format(red)} ${format(green)} ${format(blue)} RG"
 
-  private fun format(value: Float): String = value.toString()
-    .removeSuffix(".0")
+  private fun format(value: Float): String {
+    val rounded = (value * 1000f).roundToInt() / 1000f
+    return rounded.toString().removeSuffix(".0")
+  }
 
   companion object {
     val TEXT = PdfColor(0.12f, 0.16f, 0.22f)
@@ -858,14 +1415,39 @@ private data class PdfColor(
     val BORDER = PdfColor(0.73f, 0.78f, 0.84f)
     val CARD_FILL = PdfColor(0.98f, 0.99f, 1.0f)
     val HEADER_FILL = PdfColor(0.91f, 0.95f, 1.0f)
+
+    val BRAND_NAVY = PdfColor(0.08f, 0.16f, 0.28f)
+    val ACCENT_BLUE = PdfColor(0.12f, 0.41f, 0.74f)
+    val ACCENT_BLUE_SOFT = PdfColor(0.58f, 0.71f, 0.86f)
+    val ACCENT_GOLD = PdfColor(0.89f, 0.66f, 0.29f)
+    val KPI_PRIMARY_FILL = PdfColor(0.94f, 0.97f, 1.0f)
+    val KPI_WARNING_FILL = PdfColor(1.0f, 0.97f, 0.91f)
+    val KPI_WARNING_ACCENT = PdfColor(0.85f, 0.47f, 0.02f)
+    val KPI_WARNING_TEXT = PdfColor(0.71f, 0.33f, 0.04f)
+    val ROW_ALT_FILL = PdfColor(0.985f, 0.99f, 0.997f)
+
+    val LOGO_BG = PdfColor(0.96f, 0.97f, 0.99f)
+    val LOGO_BOTTOM_DARK = PdfColor(0.04f, 0.22f, 0.44f)
+    val LOGO_BOTTOM_FACE = PdfColor(0.11f, 0.37f, 0.68f)
+    val LOGO_BOTTOM_SHADOW = PdfColor(0.08f, 0.29f, 0.53f)
+    val LOGO_MID_DARK = PdfColor(0.12f, 0.41f, 0.74f)
+    val LOGO_MID_FACE = PdfColor(0.33f, 0.61f, 0.91f)
+    val LOGO_MID_SHADOW = PdfColor(0.26f, 0.48f, 0.73f)
+    val LOGO_TOP_DARK = PdfColor(0.70f, 0.48f, 0.14f)
   }
 }
 
 private const val PAGE_WIDTH = 792f
 private const val PAGE_HEIGHT = 612f
 private const val PAGE_MARGIN = 28f
+private const val FOOTER_HEIGHT = 20f
+private const val FOOTER_FONT_SIZE = 8f
 private const val CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2
-private const val TITLE_FONT_SIZE = 18f
+private const val LOGO_SIZE = 38f
+private const val TITLE_FONT_SIZE = 19f
+private const val SUBTITLE_FONT_SIZE = 9.5f
+private const val HEADER_RULE_GAP = 8f
+private const val KPI_TILE_HEIGHT = 38f
 private const val SECTION_FONT_SIZE = 13f
 private const val BODY_FONT_SIZE = 10.5f
 private const val LABEL_FONT_SIZE = 9.5f
@@ -874,9 +1456,13 @@ private const val TABLE_FONT_SIZE = 8.1f
 private const val LINE_HEIGHT_MULTIPLIER = 1.22f
 private const val CELL_PADDING = 3.5f
 private const val CARD_PADDING = 12f
+private const val COMPACT_CARD_PADDING = 9f
 private const val SECTION_GAP = 12f
 private const val CARD_GAP = 8f
 private const val ROW_GAP = 1f
+private const val MIN_GRID_CARD_WIDTH = 195f
+private const val NEST_INDENT = 16f
+private const val NEST_BAR_OFFSET = 8f
 
 internal data class PdfTableProfile(
   val headerLabels: List<String>,

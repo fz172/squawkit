@@ -13,15 +13,24 @@ import dev.fanfly.wingslog.datalog.DataLogSource
 import dev.fanfly.wingslog.feature.export.datamanager.ExportDateRange
 import dev.fanfly.wingslog.feature.export.datamanager.ExportFormat
 import dev.fanfly.wingslog.feature.export.datamanager.ExportRequest
+import dev.fanfly.wingslog.feature.tasks.model.DueMetadata
+import dev.fanfly.wingslog.feature.tasks.model.DueStatus
 import dev.fanfly.wingslog.id.DataLogId
 import dev.fanfly.wingslog.id.ThingId
+import dev.fanfly.wingslog.task.ComplianceType
+import dev.fanfly.wingslog.task.InspectionRule
 import dev.fanfly.wingslog.task.MaintenanceTask
 import dev.fanfly.wingslog.task.TaskOrigin
 import dev.fanfly.wingslog.task.TaskOriginKind
+import dev.fanfly.wingslog.task.TimeRule
+import dev.fanfly.wingslog.thing.Attachment
+import dev.fanfly.wingslog.thing.AttachmentType
 import dev.fanfly.wingslog.thing.Comment
 import dev.fanfly.wingslog.thing.CommentParentType
 import dev.fanfly.wingslog.thing.Component
+import dev.fanfly.wingslog.thing.ComponentType
 import dev.fanfly.wingslog.thing.MaintenanceLog
+import dev.fanfly.wingslog.thing.MeterReading
 import dev.fanfly.wingslog.thing.Spec
 import dev.fanfly.wingslog.thing.Thing
 import dev.fanfly.wingslog.thing.ThingTemplate
@@ -375,22 +384,50 @@ class PdfExportWriterTest {
       "Attachments",
     ).inOrder()
 
-    // Verify 16-column Airplane Tasks table (with Status + Source) renders clean headers.
+    // Verify 16-column Airplane Tasks table (with Status + Source) renders clean headers when populated.
+    val planeLog = MaintenanceLog(
+      id = "l-src",
+      component_type = ComponentType.COMPONENT_AIRFRAME,
+      timestamp = WireInstant.parse("2025-05-01T00:00:00Z"),
+      readings = listOf(MeterReading(meter_key = "airframe_hours", value_ = 1200.0)),
+    )
     val planeWithSourceBundle = ThingBundle(
       thing = ThingInflater.inflate(
         Thing(id = "plane-src", spec = listOf(Spec(key = "tail_number", value_ = "N12345"))),
         AirplaneTemplate.TEMPLATE,
       ),
-      logs = emptyList(),
+      logs = listOf(planeLog),
       tasks = listOf(
         MaintenanceTask(
           id = "t-src",
           title = "Annual",
+          component = ComponentType.COMPONENT_AIRFRAME,
+          type = ComplianceType.COMPLIANCE_TYPE_ROUTINE_INSPECTION,
+          reference_number = "FAR 91.409",
+          compliance_authority = "FAA",
+          notes = "Check ADs",
+          compliance_details = "Complete inspection",
+          is_one_time = false,
+          rules = listOf(InspectionRule(time_rule = TimeRule(interval_months = 12))),
           origin = TaskOrigin(kind = TaskOriginKind.TASK_ORIGIN_KIND_AI_DOCUMENT, citation = "POH"),
+          attachments = listOf(
+            Attachment(
+              id = "att-t-1",
+              name = "POH.pdf",
+              type = AttachmentType.ATTACHMENT_TYPE_PDF,
+            )
+          ),
         )
       ),
-      dueByTaskId = emptyMap(),
-      lastCompliedByTaskId = emptyMap(),
+      dueByTaskId = mapOf(
+        "t-src" to DueMetadata(
+          status = DueStatus.DUE_SOON,
+          nextDueDate = kotlinx.datetime.LocalDate(2026, 5, 1),
+          nextDueEngine = 1300f,
+          nextDueMeterKey = "airframe_hours",
+        )
+      ),
+      lastCompliedByTaskId = mapOf("t-src" to planeLog),
       squawks = emptyList(),
       tasksById = emptyMap(),
       squawksById = emptyMap(),
@@ -440,6 +477,7 @@ class PdfExportWriterTest {
           text = "Check AD log",
           author_name = "Jordan",
           created_at = WireInstant.parse("2025-05-01T00:00:00Z"),
+          edited_at = WireInstant.parse("2025-05-02T00:00:00Z"),
         )
       ),
     )
@@ -475,6 +513,8 @@ class PdfExportWriterTest {
           source = DataLogSource(product = "GDU 460"),
           start = WireInstant.parse("2025-05-10T15:30:00Z"),
           duration_seconds = 4320,
+          start_location_ident = "KSQL",
+          end_location_ident = "KPAO",
           sample_count = 4320,
           sample_rate_hz = 1.0f,
           airborne = true,
@@ -775,5 +815,150 @@ class PdfExportWriterTest {
     assertThat(pageStreams[0]).doesNotContain("(Collaborators)")
     assertThat(pageStreams[1]).contains("(Collaborators)")
     assertThat(pageStreams[1]).contains("(Jane Pilot)")
+  }
+
+  @Test
+  fun pruneEmptyTableColumns_dropsCompletelyBlankColumnsAndKeepsEmptyTableHeaders() {
+    val emptySchema = listOf(listOf("Date", "AF Time", "Ref #", "Attachments"))
+    assertThat(pruneEmptyTableColumns(emptySchema)).isEqualTo(emptySchema)
+
+    val sparseTable = listOf(
+      listOf("Date", "AF Time", "Work Description", "Ref #", "Attachments"),
+      listOf("2026-05-10", "1240.5", "Oil change", "", ""),
+      listOf("2026-06-12", " ", "Filter swap", "   ", ""),
+    )
+    assertThat(pruneEmptyTableColumns(sparseTable)).containsExactly(
+      listOf("Date", "AF Time", "Work Description"),
+      listOf("2026-05-10", "1240.5", "Oil change"),
+      listOf("2026-06-12", " ", "Filter swap"),
+    ).inOrder()
+  }
+
+  @Test
+  fun pdfWriter_hidesEmptyColumnsInRenderedTableAndExpandsRemainingColumns() {
+    val pdfText = writer.write(
+      ThingPdfDocument(
+        title = "N12345",
+        subtitle = "Cessna 172",
+        summarySections = emptyList(),
+        tableSections = listOf(
+          PdfTableSection(
+            title = "01 Airframe",
+            rows = listOf(
+              listOf("Date", "Work Description", "Ref #", "Attachments"),
+              listOf("2026-05-10", "Annual inspection", "", ""),
+            ),
+          )
+        ),
+      )
+    ).decodeToString()
+
+    val headers = extractAllSectionHeaders(pdfText)
+    assertThat(headers["01 Airframe"]).containsExactly("Date", "Work Description").inOrder()
+    assertThat(pdfText).doesNotContain("(Ref #)")
+    assertThat(pdfText).doesNotContain("(Attachments)")
+  }
+
+  @Test
+  fun pdfWriter_rendersLogoHighlightsAndPageXOfYFootersOnEveryPage() {
+    val manyRows = listOf(listOf("Date", "Work Description")) + (1..40).map { idx ->
+      listOf("2026-01-${idx.coerceAtMost(28).toString().padStart(2, '0')}", "Log entry #$idx description line")
+    }
+    val pdfText = writer.write(
+      ThingPdfDocument(
+        title = "N12345",
+        subtitle = "Cessna 172S · SquawkIt logbook export PDF",
+        appName = "SquawkIt",
+        headerMeta = "All time · 2026-12-07 14:30 UTC",
+        highlights = listOf(
+          PdfMetricTile("Airframe Time", "1265.0", PdfMetricAccent.PRIMARY),
+          PdfMetricTile("Log Entries", "40"),
+          PdfMetricTile("Open Squawks", "1", PdfMetricAccent.WARNING),
+        ),
+        summarySections = emptyList(),
+        tableSections = listOf(PdfTableSection("01 Airframe", manyRows)),
+      )
+    ).decodeToString()
+
+    val streams = Regex("""stream\n(.*?)\nendstream""", RegexOption.DOT_MATCHES_ALL)
+      .findAll(pdfText)
+      .map { it.groupValues[1] }
+      .toList()
+    assertThat(streams.size).isAtLeast(2)
+    // Vector logo polygons drawn on page 1 only.
+    assertThat(streams.first()).contains(" W n ")
+    assertThat(streams.first()).contains("(Airframe Time)")
+    assertThat(streams.first()).contains("(1265.0)")
+    assertThat(streams.first()).contains("(Open Squawks)")
+    assertThat(streams.last()).doesNotContain(" W n ")
+    // Every page has a Page X of Y footer and app/document identifier.
+    streams.forEachIndexed { idx, stream ->
+      assertThat(stream).contains("(Page ${idx + 1} of ${streams.size})")
+      assertThat(stream).contains("(SquawkIt \\267 N12345")
+    }
+  }
+
+  @Test
+  fun pdfWriter_rendersSideBySideGridCardsAndIndentsNestedChildren() {
+    val pdfText = writer.write(
+      ThingPdfDocument(
+        title = "Canyon Grail",
+        subtitle = "Gravel Bike",
+        summarySections = listOf(
+          PdfSummarySection(
+            title = "Components",
+            layout = PdfCardLayout.GRID,
+            maxColumns = 3,
+            cards = listOf(
+              PdfSummaryCard(
+                title = "Drivetrain",
+                rows = listOf(PdfSummaryRow("Make", "Shimano")),
+                nestLevel = 0,
+              ),
+              PdfSummaryCard(
+                title = "Cassette",
+                rows = listOf(PdfSummaryRow("Model", "CS-HG800")),
+                nestLevel = 1,
+                groupKey = "Drivetrain",
+              ),
+              PdfSummaryCard(
+                title = "Chain",
+                rows = listOf(PdfSummaryRow("Make", "KMC")),
+                nestLevel = 1,
+                groupKey = "Drivetrain",
+              ),
+              PdfSummaryCard(
+                title = "Front Wheel",
+                rows = listOf(PdfSummaryRow("Make", "DT Swiss")),
+                nestLevel = 0,
+              ),
+              PdfSummaryCard(
+                title = "Rear Wheel",
+                rows = listOf(PdfSummaryRow("Make", "DT Swiss")),
+                nestLevel = 0,
+              ),
+            ),
+          )
+        ),
+        tableSections = emptyList(),
+      )
+    ).decodeToString()
+
+    // Extract X positions of the side-by-side Front Wheel / Rear Wheel and indented Cassette / Chain titles.
+    fun xOf(label: String): Float =
+      Regex("""BT [^/]+/F2 [0-9.]+ Tf 1 0 0 1 ([0-9.]+) [0-9.]+ Tm \($label\) Tj ET""")
+        .find(pdfText)!!.groupValues[1].toFloat()
+
+    val drivetrainX = xOf("Drivetrain")
+    val cassetteX = xOf("Cassette")
+    val chainX = xOf("Chain")
+    val frontX = xOf("Front Wheel")
+    val rearX = xOf("Rear Wheel")
+
+    // Child cards are indented right relative to root cards and placed side-by-side.
+    assertThat(cassetteX).isGreaterThan(drivetrainX)
+    assertThat(chainX).isGreaterThan(cassetteX)
+    // Sibling root cards sit side-by-side.
+    assertThat(rearX).isGreaterThan(frontX)
   }
 }

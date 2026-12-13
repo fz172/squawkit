@@ -1926,178 +1926,185 @@ class LogbookExportArchiveBuilder(
     if (!export.bundle.usesLogbookLayout()) {
       return genericPdfDocument(export, request, generatedAt, timeZone)
     }
+    val openSquawks =
+      export.bundle.squawks.count { it.statusLabel() == "Open" }
+    val currentReadings = export.bundle.resolvedCurrentReadingList(timeZone)
+    val currentMeterRows = airplaneCurrentMeterRows(export.bundle, currentReadings)
     return ThingPdfDocument(
       title = thing.exportPdfTitle("Aircraft Export"),
       subtitle = thing.exportPdfSubtitle("SquawkIt logbook export PDF"),
+      headerMeta = "${request.dateRange.label()} · ${generatedAt.exportTimestamp(timeZone)}",
+      highlights = buildList {
+        currentMeterRows.firstOrNull { (_, value) -> value.isNotBlank() }?.let { (label, value) ->
+          add(
+            PdfMetricTile(
+              label = label.removePrefix("Current "),
+              value = value,
+              accent = PdfMetricAccent.PRIMARY,
+            )
+          )
+        }
+        add(PdfMetricTile("Log Entries", export.bundle.logs.size.toString()))
+        add(PdfMetricTile("Tasks", export.bundle.tasks.size.toString()))
+        add(PdfMetricTile("Squawks", export.bundle.squawks.size.toString()))
+        add(
+          PdfMetricTile(
+            label = "Open Squawks",
+            value = openSquawks.toString(),
+            accent = if (openSquawks > 0) PdfMetricAccent.WARNING else PdfMetricAccent.NEUTRAL,
+          )
+        )
+        if (export.bundle.hasDataLogsSection() && export.bundle.dataLogs.isNotEmpty()) {
+          add(PdfMetricTile("Data Logs", export.bundle.dataLogs.size.toString()))
+        }
+      },
       summarySections = buildList {
-        add(
-          PdfSummarySection(
-            title = "Export",
-            cards = listOf(
-              PdfSummaryCard(
-                rows = buildList {
-                  add(
-                    PdfSummaryRow(
-                      "Generated",
-                      generatedAt.exportTimestamp(timeZone)
-                    )
-                  )
-                  add(PdfSummaryRow("Period", request.dateRange.label()))
-                  add(PdfSummaryRow("App Version", appVersion))
-                  thing.exportTemplateMetadataRows()
-                    .forEach { (label, value) -> add(PdfSummaryRow(label, value)) }
-                  add(
-                    PdfSummaryRow(
-                      "Attachment Notes",
-                      (export.attachments.notes + export.dataLogs.notes)
-                        .joinToString(separator = "\n")
-                        .ifBlank { "None" },
-                    ),
-                  )
-                }
+        val identityFields = thing.airplaneIdentityFields(tailFallback = thing.id)
+          .let { fields -> fields.filter { (_, v) -> v.isNotBlank() }.ifEmpty { fields } }
+        val aircraftCard = PdfSummaryCard(
+          title = "Aircraft",
+          rows = identityFields.map { (label, value) -> PdfSummaryRow(label, value) },
+        )
+        val summaryCard = PdfSummaryCard(
+          title = "Summary",
+          rows = buildList {
+            add(
+              PdfSummaryRow(
+                "Engines",
+                thing.allComponentsInSlot(SlotKeys.ENGINE).size.toString(),
               )
-            ),
-          )
+            )
+            add(
+              PdfSummaryRow(
+                "Propellers",
+                thing.allComponentsInSlot(SlotKeys.PROPELLER).size.toString(),
+              )
+            )
+            currentMeterRows
+              .filter { (_, value) -> value.isNotBlank() }
+              .forEach { (label, value) ->
+                add(PdfSummaryRow(label, value))
+              }
+            add(
+              PdfSummaryRow(
+                "Total Log Entries",
+                export.bundle.logs.size.toString(),
+              )
+            )
+            add(
+              PdfSummaryRow(
+                "Total Squawks",
+                export.bundle.squawks.size.toString(),
+              )
+            )
+            add(PdfSummaryRow("Open Squawks", openSquawks.toString()))
+          },
+        )
+        val exportCard = buildExportSummaryCard(
+          thing = thing,
+          notes = export.attachments.notes + export.dataLogs.notes,
+          request = request,
+          generatedAt = generatedAt,
+          timeZone = timeZone,
         )
         add(
           PdfSummarySection(
-            title = "Aircraft",
-            cards = listOf(
-              PdfSummaryCard(
-                rows = thing.airplaneIdentityFields(tailFallback = thing.id)
-                  .map { (label, value) -> PdfSummaryRow(label, value) },
-              )
-            ),
-          )
-        )
-        val currentReadings = export.bundle.resolvedCurrentReadingList(timeZone)
-        val openSquawks =
-          export.bundle.squawks.count { it.statusLabel() == "Open" }
-        add(
-          PdfSummarySection(
-            title = "Summary",
-            cards = listOf(
-              PdfSummaryCard(
-                rows = buildList {
-                  add(
-                    PdfSummaryRow(
-                      "Engines",
-                      thing.allComponentsInSlot(SlotKeys.ENGINE).size.toString(),
-                    )
-                  )
-                  add(
-                    PdfSummaryRow(
-                      "Propellers",
-                      thing.allComponentsInSlot(SlotKeys.PROPELLER).size.toString(),
-                    )
-                  )
-                  airplaneCurrentMeterRows(export.bundle, currentReadings)
-                    .forEach { (label, value) ->
-                      add(PdfSummaryRow(label, value))
-                    }
-                  add(
-                    PdfSummaryRow(
-                      "Total Log Entries",
-                      export.bundle.logs.size.toString()
-                    )
-                  )
-                  add(
-                    PdfSummaryRow(
-                      "Total Squawks",
-                      export.bundle.squawks.size.toString()
-                    )
-                  )
-                  add(PdfSummaryRow("Open Squawks", openSquawks.toString()))
-                }
-              )
-            ),
+            title = "Overview",
+            cards = listOf(aircraftCard, summaryCard, exportCard),
+            layout = PdfCardLayout.GRID,
+            maxColumns = 2,
           )
         )
         export.bundle.collaboratorPdfSection()?.let(::add)
         val componentCards = thing.allComponentsInSlot(SlotKeys.ENGINE)
           .flatMapIndexed { index, engine ->
             buildList {
+              val engineRows = listOf(
+                PdfSummaryRow("Make", engine.make),
+                PdfSummaryRow("Model", engine.model),
+                PdfSummaryRow("Serial", engine.serial),
+              ).nonBlankOrAll()
               add(
                 PdfSummaryCard(
                   title = engineCardTitle(thing, index),
-                  rows = listOf(
-                    PdfSummaryRow("Make", engine.make),
-                    PdfSummaryRow("Model", engine.model),
-                    PdfSummaryRow("Serial", engine.serial),
-                  )
+                  rows = engineRows,
+                  nestLevel = 0,
                 )
               )
               engine.childInSlot(SlotKeys.PROPELLER)
                 ?.let { propeller ->
+                  val propRows = buildList {
+                    add(PdfSummaryRow("Hub Make", propeller.make.orEmpty()))
+                    add(PdfSummaryRow("Hub Model", propeller.model.orEmpty()))
+                    add(PdfSummaryRow("Hub Serial", propeller.serial.orEmpty()))
+                    propeller.childrenInSlot(SlotKeys.BLADE)
+                      .forEachIndexed { bladeIndex, blade ->
+                        add(
+                          PdfSummaryRow(
+                            "Blade ${bladeIndex + 1}",
+                            listOf(
+                              blade.make,
+                              blade.model,
+                              blade.serial,
+                            ).filter { it.isNotBlank() }
+                              .joinToString(" · ")
+                          )
+                        )
+                      }
+                  }.nonBlankOrAll()
                   add(
                     PdfSummaryCard(
                       title = propellerCardTitle(thing, index),
-                      rows = buildList {
-                        add(
-                          PdfSummaryRow(
-                            "Hub Make",
-                            propeller.make.orEmpty()
-                          )
-                        )
-                        add(
-                          PdfSummaryRow(
-                            "Hub Model",
-                            propeller.model.orEmpty()
-                          )
-                        )
-                        add(
-                          PdfSummaryRow(
-                            "Hub Serial",
-                            propeller.serial.orEmpty()
-                          )
-                        )
-                        propeller.childrenInSlot(SlotKeys.BLADE)
-                          .forEachIndexed { bladeIndex, blade ->
-                            add(
-                              PdfSummaryRow(
-                                "Blade ${bladeIndex + 1}",
-                                listOf(
-                                  blade.make,
-                                  blade.model,
-                                  blade.serial
-                                ).filter { it.isNotBlank() }
-                                  .joinToString(" · ")
-                              )
-                            )
-                          }
-                      },
+                      rows = propRows,
+                      nestLevel = 1,
+                      groupKey = "engine-$index",
                     )
                   )
                 }
             }
           }
         if (componentCards.isNotEmpty()) {
-          add(PdfSummarySection(title = "Components", cards = componentCards))
+          add(
+            PdfSummarySection(
+              title = "Components",
+              cards = componentCards,
+              layout = PdfCardLayout.GRID,
+              maxColumns = 3,
+            )
+          )
         }
         val technicians = export.bundle.techniciansById.values.sortedBy { it.name }
         val showProfile = technicians.any { it.hasAccountProvenance(export.bundle) }
         val technicianCards = technicians.map { technician ->
           val roles = technician.derivedRolesLabel()
+          val rows = buildList {
+            add(PdfSummaryRow("Cert Type", technician.certTypeLabel()))
+            add(PdfSummaryRow("Cert #", technician.certNumbers()))
+            add(
+              PdfSummaryRow(
+                "Cert Expiration",
+                technician.certExpirations(timeZone),
+              )
+            )
+            if (roles.isNotBlank()) add(PdfSummaryRow("Roles", roles))
+            if (showProfile) {
+              add(PdfSummaryRow("Profile", technician.provenanceLabel(export.bundle)))
+            }
+          }.nonBlankOrAll()
           PdfSummaryCard(
             title = technician.name.ifBlank { "Technician" },
-            rows = buildList {
-              add(PdfSummaryRow("Cert Type", technician.certTypeLabel()))
-              add(PdfSummaryRow("Cert #", technician.certNumbers()))
-              add(
-                PdfSummaryRow(
-                  "Cert Expiration",
-                  technician.certExpirations(timeZone),
-                )
-              )
-              if (roles.isNotBlank()) add(PdfSummaryRow("Roles", roles))
-              if (showProfile) {
-                add(PdfSummaryRow("Profile", technician.provenanceLabel(export.bundle)))
-              }
-            },
+            rows = rows,
           )
         }
         if (technicianCards.isNotEmpty()) {
-          add(PdfSummarySection(title = "Technicians", cards = technicianCards))
+          add(
+            PdfSummarySection(
+              title = "Technicians",
+              cards = technicianCards,
+              layout = PdfCardLayout.GRID,
+              maxColumns = 3,
+            )
+          )
         }
       },
       tableSections = export.tables
@@ -2128,137 +2135,141 @@ class LogbookExportArchiveBuilder(
     val thingWord = LexiconFormatter.titleCase(
       lexicon.thing ?: GenericLexicon.LEXICON.thing!!
     )
+    val currentReadings = bundle.resolvedCurrentReadingList(timeZone)
+    val meterRows = genericCurrentMeterRows(bundle, currentReadings)
+    val logWord = LexiconFormatter.titleCasePlural(
+      lexicon.log ?: GenericLexicon.LEXICON.log!!
+    )
+    val taskWord = LexiconFormatter.titleCasePlural(
+      lexicon.task ?: GenericLexicon.LEXICON.task!!
+    )
+    val squawkWord = LexiconFormatter.titleCasePlural(
+      lexicon.squawk ?: GenericLexicon.LEXICON.squawk!!
+    )
+    val openSquawks = bundle.squawks.count { it.statusLabel() == "Open" }
     return ThingPdfDocument(
       title = thing.exportPdfTitle("$thingWord Export"),
       subtitle = thing.exportPdfSubtitle(
         "SquawkIt ${LexiconFormatter.lowerFirst(thingWord)} export PDF"
       ),
+      headerMeta = "${request.dateRange.label()} · ${generatedAt.exportTimestamp(timeZone)}",
+      highlights = buildList {
+        meterRows.firstOrNull { (_, value) -> value.isNotBlank() }?.let { (label, value) ->
+          add(
+            PdfMetricTile(
+              label = label.removePrefix("Current "),
+              value = value,
+              accent = PdfMetricAccent.PRIMARY,
+            )
+          )
+        }
+        add(PdfMetricTile(logWord, bundle.logs.size.toString()))
+        add(PdfMetricTile(taskWord, bundle.tasks.size.toString()))
+        add(PdfMetricTile(squawkWord, bundle.squawks.size.toString()))
+        add(
+          PdfMetricTile(
+            label = "Open $squawkWord",
+            value = openSquawks.toString(),
+            accent = if (openSquawks > 0) PdfMetricAccent.WARNING else PdfMetricAccent.NEUTRAL,
+          )
+        )
+      },
       summarySections = buildList {
+        val identityFields = thing.exportIdentityFields(nameFallback = thing.id)
+          .let { fields -> fields.filter { (_, v) -> v.isNotBlank() }.ifEmpty { fields } }
+        val thingCard = PdfSummaryCard(
+          title = thingWord,
+          rows = identityFields.map { (label, value) -> PdfSummaryRow(label, value) },
+        )
+        val summaryCard = PdfSummaryCard(
+          title = "Summary",
+          rows = buildList {
+            if (template?.capabilities?.components == true && thing.components.isNotEmpty()) {
+              val componentWord = LexiconFormatter.titleCasePlural(
+                lexicon.component ?: GenericLexicon.LEXICON.component!!
+              )
+              add(
+                PdfSummaryRow(
+                  componentWord,
+                  countComponents(thing.components).toString(),
+                )
+              )
+            }
+            meterRows
+              .filter { (_, value) -> value.isNotBlank() }
+              .forEach { (label, value) ->
+                add(PdfSummaryRow(label, value))
+              }
+            add(PdfSummaryRow("Total $logWord", bundle.logs.size.toString()))
+            add(PdfSummaryRow("Total $squawkWord", bundle.squawks.size.toString()))
+            add(PdfSummaryRow("Open $squawkWord", openSquawks.toString()))
+          },
+        )
+        val exportCard = buildExportSummaryCard(
+          thing = thing,
+          notes = export.attachments.notes + export.dataLogs.notes,
+          request = request,
+          generatedAt = generatedAt,
+          timeZone = timeZone,
+        )
         add(
           PdfSummarySection(
-            title = "Export",
-            cards = listOf(
-              PdfSummaryCard(
-                rows = buildList {
-                  add(
-                    PdfSummaryRow(
-                      "Generated",
-                      generatedAt.exportTimestamp(timeZone)
-                    )
-                  )
-                  add(PdfSummaryRow("Period", request.dateRange.label()))
-                  add(PdfSummaryRow("App Version", appVersion))
-                  thing.exportTemplateMetadataRows()
-                    .forEach { (label, value) -> add(PdfSummaryRow(label, value)) }
-                  add(
-                    PdfSummaryRow(
-                      "Attachment Notes",
-                      (export.attachments.notes + export.dataLogs.notes)
-                        .joinToString(separator = "\n")
-                        .ifBlank { "None" },
-                    )
-                  )
-                }
-              )
-            ),
-          )
-        )
-        add(
-          PdfSummarySection(
-            title = thingWord,
-            cards = listOf(
-              PdfSummaryCard(
-                rows = buildList {
-                  thing.exportIdentityFields(nameFallback = thing.id)
-                    .forEach { (label, value) ->
-                      add(
-                        PdfSummaryRow(
-                          label,
-                          value
-                        )
-                      )
-                    }
-                }
-              )
-            ),
-          )
-        )
-        val currentReadings = bundle.resolvedCurrentReadingList(timeZone)
-        val logWord = LexiconFormatter.titleCasePlural(
-          lexicon.log ?: GenericLexicon.LEXICON.log!!
-        )
-        val squawkWord = LexiconFormatter.titleCasePlural(
-          lexicon.squawk ?: GenericLexicon.LEXICON.squawk!!
-        )
-        val openSquawks = bundle.squawks.count { it.statusLabel() == "Open" }
-        add(
-          PdfSummarySection(
-            title = "Summary",
-            cards = listOf(
-              PdfSummaryCard(
-                rows = buildList {
-                  if (template?.capabilities?.components == true && thing.components.isNotEmpty()) {
-                    val componentWord = LexiconFormatter.titleCasePlural(
-                      lexicon.component ?: GenericLexicon.LEXICON.component!!
-                    )
-                    add(
-                      PdfSummaryRow(
-                        componentWord,
-                        countComponents(thing.components).toString()
-                      )
-                    )
-                  }
-                  genericCurrentMeterRows(bundle, currentReadings)
-                    .forEach { (label, value) ->
-                      add(PdfSummaryRow(label, value))
-                    }
-                  add(
-                    PdfSummaryRow(
-                      "Total $logWord",
-                      bundle.logs.size.toString()
-                    )
-                  )
-                  add(
-                    PdfSummaryRow(
-                      "Total $squawkWord",
-                      bundle.squawks.size.toString()
-                    )
-                  )
-                  add(PdfSummaryRow("Open $squawkWord", openSquawks.toString()))
-                }
-              )
-            ),
+            title = "Overview",
+            cards = listOf(thingCard, summaryCard, exportCard),
+            layout = PdfCardLayout.GRID,
+            maxColumns = 2,
           )
         )
         bundle.collaboratorPdfSection()?.let(::add)
         // Whatever the template declares, walked recursively with slot metadata and spec fields.
         val componentCards = collectExportComponents(thing, template)
           .map { entry ->
+            val nestLevel = if (entry.parentPathLabel.isBlank()) {
+              0
+            } else {
+              (entry.parentPathLabel.count { it == '>' } + 1).coerceAtMost(3)
+            }
+            val detailRows = buildList {
+              entry.declaredFields.forEach { field ->
+                add(
+                  PdfSummaryRow(
+                    field.exportLabel(),
+                    entry.component.valueOf(field),
+                  )
+                )
+              }
+              entry.specFields.forEach { spec ->
+                add(PdfSummaryRow(spec.label, spec.value))
+              }
+            }.let { rows ->
+              val nonBlank = rows.filter { it.value.isNotBlank() }
+              when {
+                nonBlank.isNotEmpty() -> nonBlank
+                entry.parentPathLabel.isBlank() -> rows
+                else -> emptyList()
+              }
+            }
             PdfSummaryCard(
               title = entry.cardTitle,
               rows = buildList {
                 if (entry.parentPathLabel.isNotBlank()) {
                   add(PdfSummaryRow("Parent", entry.parentPathLabel))
                 }
-                // What the slot asks for, not all three. A tyre declares make and model and
-                // deliberately no serial — nobody transcribes a DOT code off a sidewall — so a
-                // Serial row on every wheel was a row that could only ever be blank.
-                entry.declaredFields.forEach { field ->
-                  add(
-                    PdfSummaryRow(
-                      field.exportLabel(),
-                      entry.component.valueOf(field),
-                    )
-                  )
-                }
-                entry.specFields.forEach { spec ->
-                  add(PdfSummaryRow(spec.label, spec.value))
-                }
+                addAll(detailRows)
               },
+              nestLevel = nestLevel,
+              groupKey = entry.parentPathLabel,
             )
           }
         if (componentCards.isNotEmpty()) {
-          add(PdfSummarySection(title = "Components", cards = componentCards))
+          add(
+            PdfSummarySection(
+              title = "Components",
+              cards = componentCards,
+              layout = PdfCardLayout.GRID,
+              maxColumns = 3,
+            )
+          )
         }
         // The credentials are the person's, not the Thing's, so they belong in every layout — a
         // household electrician has a license number for the same reason an A&P does (#684). Rows
@@ -2296,6 +2307,8 @@ class LogbookExportArchiveBuilder(
                 lexicon.technician ?: GenericLexicon.LEXICON.technician!!
               ),
               cards = technicianCards,
+              layout = PdfCardLayout.GRID,
+              maxColumns = 3,
             )
           )
         }
@@ -2598,6 +2611,36 @@ class LogbookExportArchiveBuilder(
     }
   }
 
+  private fun buildExportSummaryCard(
+    thing: Thing,
+    notes: List<String>,
+    request: ExportRequest,
+    generatedAt: LocalDateTime,
+    timeZone: TimeZone,
+  ): PdfSummaryCard = PdfSummaryCard(
+    title = "Export",
+    fullWidth = true,
+    rows = buildList {
+      add(PdfSummaryRow("Generated", generatedAt.exportTimestamp(timeZone)))
+      add(PdfSummaryRow("Period", request.dateRange.label()))
+      add(PdfSummaryRow("App Version", appVersion))
+      thing.exportTemplateMetadataRows()
+        .forEach { (label, value) -> add(PdfSummaryRow(label, value)) }
+      add(
+        PdfSummaryRow(
+          "Attachment Notes",
+          notes.joinToString(separator = "\n")
+            .ifBlank { "None" },
+        )
+      )
+    },
+  )
+
+  private fun List<PdfSummaryRow>.nonBlankOrAll(): List<PdfSummaryRow> {
+    val nonBlank = filter { it.value.isNotBlank() }
+    return nonBlank.ifEmpty { this }
+  }
+
   private fun ThingBundle.collaboratorPdfSection(): PdfSummarySection? {
     if (collaborators.isEmpty()) return null
     val lexicon = lexicon()
@@ -2613,6 +2656,8 @@ class LogbookExportArchiveBuilder(
           }
         )
       ),
+      layout = PdfCardLayout.GRID,
+      maxColumns = 2,
     )
   }
 
